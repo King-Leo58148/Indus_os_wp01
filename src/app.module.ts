@@ -1,0 +1,41 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
+import { AuthModule } from './auth/auth.module';
+import { ContractsModule } from './contracts/contracts.module';
+import { HealthController } from './health/health.controller';
+import { PrismaModule } from './prisma/prisma.module';
+import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
+import { PermissionsGuard } from './rbac/guards/permissions.guard';
+import { ScopeGuard } from './rbac/guards/scope.guard';
+import { RbacModule } from './rbac/rbac.module';
+import { UsersModule } from './users/users.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    JwtModule.registerAsync({
+      global: true,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('JWT_SECRET', 'dev-only-change-in-env'),
+        signOptions: {
+          expiresIn: config.get<number>('JWT_ACCESS_TTL_SECONDS', 900),
+        },
+      }),
+    }),
+    PrismaModule,
+    ContractsModule,
+    RbacModule,
+    AuthModule,
+    UsersModule,
+  ],
+  controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_GUARD, useClass: ScopeGuard },
+  ],
+})
+export class AppModule {}

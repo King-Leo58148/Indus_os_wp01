@@ -1,0 +1,11 @@
+$kind: "http-request"
+name: "Update User Status (Suspend / Activate)"
+order: 3000
+url: "{{baseUrl}}/users/{{userId}}/status"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"status\": \"SUSPENDED\"\n}"

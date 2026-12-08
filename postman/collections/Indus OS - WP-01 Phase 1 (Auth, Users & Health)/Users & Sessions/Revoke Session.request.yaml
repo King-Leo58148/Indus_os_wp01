@@ -1,0 +1,7 @@
+$kind: "http-request"
+name: "Revoke Session"
+order: 4000
+url: "{{baseUrl}}/users/{{userId}}/sessions/{{sessionId}}"
+method: "DELETE"
+headers:
+  Authorization: "Bearer {{accessToken}}"

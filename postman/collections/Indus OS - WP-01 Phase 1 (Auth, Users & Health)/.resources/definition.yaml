@@ -1,0 +1,13 @@
+$kind: "collection"
+name: "Indus OS - WP-01 Phase 1 (Auth, Users & Health)"
+variables:
+  - key: "baseUrl"
+    value: "http://localhost:3000/api/v1"
+  - key: "accessToken"
+    value: ""
+  - key: "mfaChallengeToken"
+    value: ""
+  - key: "userId"
+    value: ""
+  - key: "sessionId"
+    value: ""

@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum PermissionAction {
+  VIEW
+  CREATE
+  EDIT
+  DELETE
+  APPROVE
+  ADMIN
+}
+
+enum MfaType {
+  TOTP
+}
+
+model User {
+  id                       String     @id @default(uuid()) @db.Uuid
+  email                    String     @unique
+  username                 String?    @unique
+  fullName                 String     @map("full_name")
+  passwordHash             String?    @map("password_hash")
+  status                   UserStatus @default(PENDING_ACTIVATION)
+  failedLoginAttempts      Int        @default(0) @map("failed_login_attempts")
+  lockedUntil              DateTime?  @map("locked_until")
+  policyAcceptedAt         DateTime?  @map("policy_accepted_at")
+  activationTokenHash      String?    @map("activation_token_hash")
+  activationTokenExpiresAt DateTime?  @map("activation_token_expires_at")
+  resetTokenHash           String?    @map("reset_token_hash")
+  resetTokenExpiresAt      DateTime?  @map("reset_token_expires_at")
+  timezone                 String     @default("UTC")
+  notificationPreferences  Json       @default("{}") @map("notification_preferences")
+  employeeId               String?    @map("employee_id") @db.Uuid
+  createdAt                DateTime   @default(now()) @map("created_at")
+  updatedAt                DateTime   @updatedAt @map("updated_at")
+  deletedAt                DateTime?  @map("deleted_at")
+
+  sessions   Session[]
+  userRoles  UserRole[]
+  mfaMethods MfaMethod[]
+
+  @@index([status])
+  @@index([employeeId])
+  @@map("users")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash")
+  deviceName       String?   @map("device_name")
+  rememberDevice   Boolean   @default(false) @map("remember_device")
+  ipAddress        String?   @map("ip_address")
+  userAgent        String?   @map("user_agent")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Role {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @unique
+  description  String?
+  isPrivileged Boolean   @default(false) @map("is_privileged")
+  isSystem     Boolean   @default(false) @map("is_system")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  module      String
+  action      PermissionAction
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model UserRole {
+  userId        String   @map("user_id") @db.Uuid
+  roleId        String   @map("role_id") @db.Uuid
+  scopeDivision String?  @map("scope_division")
+  assignedAt    DateTime @default(now()) @map("assigned_at")
+  assignedBy    String?  @map("assigned_by") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([scopeDivision])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model MfaMethod {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  type            MfaType   @default(TOTP)
+  secretEncrypted String    @map("secret_encrypted")
+  isEnabled       Boolean   @default(false) @map("is_enabled")
+  verifiedAt      DateTime? @map("verified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@map("mfa_methods")
+}

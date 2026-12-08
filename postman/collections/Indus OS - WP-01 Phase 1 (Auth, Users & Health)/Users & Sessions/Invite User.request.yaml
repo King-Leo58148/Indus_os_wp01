@@ -1,0 +1,15 @@
+$kind: "http-request"
+name: "Invite User"
+order: 2000
+url: "{{baseUrl}}/users/invitations"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"email\": \"jane.doe@indus-os.local\",\n  \"fullName\": \"Jane Doe\",\n  \"roleName\": \"EMPLOYEE\",\n  \"scopeDivision\": \"Engineering\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.id) { pm.collectionVariables.set('userId', res.id); }"
+    language: "text/javascript"

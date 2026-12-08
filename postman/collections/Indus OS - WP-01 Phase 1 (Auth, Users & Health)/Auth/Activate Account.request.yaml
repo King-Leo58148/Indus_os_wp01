@@ -1,0 +1,10 @@
+$kind: "http-request"
+name: "Activate Account"
+order: 3000
+url: "{{baseUrl}}/auth/activate"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"token\": \"PASTE_ACTIVATION_TOKEN_FROM_CONSOLE\",\n  \"password\": \"EmployeePass!2026\",\n  \"acceptPolicy\": true\n}"

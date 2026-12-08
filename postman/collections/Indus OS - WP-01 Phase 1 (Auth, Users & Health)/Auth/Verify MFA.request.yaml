@@ -1,0 +1,14 @@
+$kind: "http-request"
+name: "Verify MFA"
+order: 2000
+url: "{{baseUrl}}/auth/mfa/verify"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"123456\",\n  \"rememberDevice\": false\n}"
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.accessToken) { pm.collectionVariables.set('accessToken', res.accessToken); }\nif (res.sessionId) { pm.collectionVariables.set('sessionId', res.sessionId); }"
+    language: "text/javascript"

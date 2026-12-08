@@ -1,0 +1,14 @@
+$kind: "http-request"
+name: "Login"
+order: 1000
+url: "{{baseUrl}}/auth/login"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"identifier\": \"admin@indus-os.local\",\n  \"password\": \"IndusAdmin!2026\",\n  \"rememberDevice\": false,\n  \"deviceName\": \"Postman\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.accessToken) { pm.collectionVariables.set('accessToken', res.accessToken); }\nif (res.sessionId) { pm.collectionVariables.set('sessionId', res.sessionId); }\nif (res.mfaChallengeToken) { pm.collectionVariables.set('mfaChallengeToken', res.mfaChallengeToken); }"
+    language: "text/javascript"
