@@ -1,6 +1,6 @@
 # Indus OS — Developer 1 Handoff: Phase 0 & Phase 1
 **Work Package:** `WP-01: Core Infrastructure, Identity and Governance`  
-**Status:** Complete & Verified (Build + Unit Tests Passing)  
+**Status:** Build & Unit Tests Passing | **Manual Postman E2E Testing: In Progress (Resume Before Phase 2)**  
 **Date:** 2026-12-08
 
 ---
@@ -75,5 +75,15 @@
 ---
 
 ## 5. Known Limitations & Next Phase
+- **Manual Postman E2E Testing Remaining (Complete Before Phase 2):**
+  - Tested so far: `GET /health`, `POST /auth/login` (admin MFA challenge), `POST /auth/mfa/enroll`, `POST /auth/password-reset/request`.
+  - Still to test tomorrow:
+    1. `POST /api/v1/auth/mfa/verify` (with latest `secret` within 30s window to obtain `accessToken`)
+    2. `GET /api/v1/users/me`
+    3. `POST /api/v1/users/invitations` (invite an `EMPLOYEE`)
+    4. `POST /api/v1/auth/activate` (using console token) + employee `POST /api/v1/auth/login`
+    5. `POST /api/v1/auth/password-reset/confirm`
+    6. `PATCH /api/v1/users/:id/status` (suspend/activate)
+    7. `DELETE /api/v1/users/:id/sessions/:sessionId` & `POST /api/v1/auth/logout`
 - **Audit & Email:** Currently backed by `NoopAuditWriterService` and `ConsoleEmailSenderService` stubs until Phase 2 (`AuditService`) and staging email provider setup.
-- **Next Phase:** **Phase 2** — `EventBus`, PostgreSQL `AuditService`, `Notifications` module, S3 `StorageService` (with attachment linking), and basic `Documents` module.
+- **Next Phase (Do Not Start Until Postman Testing Passes):** **Phase 2** — `EventBus`, PostgreSQL `AuditService`, `Notifications` module, S3 `StorageService` (with attachment linking), and basic `Documents` module.
