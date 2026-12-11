@@ -1,5 +1,27 @@
 import { NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { DomainEvent } from '../contracts/interfaces';
 import { NotificationsService } from './notifications.service';
+
+function uniqueConstraintError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: '5.22.0',
+  });
+}
+
+function sampleEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
+  return {
+    eventName: 'task.assigned',
+    recordId: 'task-1',
+    actorId: 'user-1',
+    timestamp: '2026-12-11T00:00:00.000Z',
+    correlationId: 'corr-1',
+    idempotencyKey: 'idem-1',
+    payload: {},
+    ...overrides,
+  };
+}
 
 describe('NotificationsService', () => {
   const mockPrisma = {
@@ -74,6 +96,60 @@ describe('NotificationsService', () => {
           where: { recipientUserId: 'user-1', isRead: false },
         }),
       );
+    });
+  });
+
+  describe('publishFromEvent', () => {
+    it('creates a notification with the event idempotencyKey and writes an audit record', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+      mockAuditWriter.write.mockResolvedValue(undefined);
+      const event = sampleEvent();
+
+      await service.publishFromEvent(event, {
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          recipientUserId: 'user-1',
+          category: 'TASK_ASSIGNED',
+          title: 't',
+          message: 'm',
+          idempotencyKey: 'idem-1',
+        }),
+      });
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: 'user-1',
+          actionType: 'NOTIFICATION_CREATED',
+          affectedEntity: 'notifications',
+          affectedRecordId: 'task-1',
+          result: 'SUCCESS',
+          correlationId: 'corr-1',
+        }),
+      );
+    });
+
+    it('swallows a duplicate idempotencyKey (P2002) without writing audit or throwing', async () => {
+      mockPrisma.notification.create.mockRejectedValue(uniqueConstraintError());
+      const event = sampleEvent();
+
+      await expect(
+        service.publishFromEvent(event, { category: 'TASK_ASSIGNED', title: 't', message: 'm' }),
+      ).resolves.toBeUndefined();
+
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+
+    it('rethrows a non-duplicate database error', async () => {
+      mockPrisma.notification.create.mockRejectedValue(new Error('connection lost'));
+      const event = sampleEvent();
+
+      await expect(
+        service.publishFromEvent(event, { category: 'TASK_ASSIGNED', title: 't', message: 'm' }),
+      ).rejects.toThrow('connection lost');
     });
   });
 

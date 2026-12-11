@@ -1,5 +1,7 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
+import { EventBusService } from '../events/event-bus.service';
+import { registerNotificationSubscriptions } from './notifications-event.subscriber';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -12,4 +14,13 @@ import { NotificationsService } from './notifications.service';
   ],
   exports: [NotificationsService, CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER],
 })
-export class NotificationsModule {}
+export class NotificationsModule implements OnModuleInit {
+  constructor(
+    private readonly eventBus: EventBusService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
+
+  onModuleInit(): void {
+    registerNotificationSubscriptions(this.eventBus, this.notificationsService);
+  }
+}

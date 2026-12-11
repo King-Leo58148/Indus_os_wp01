@@ -1,6 +1,11 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationCategory, Prisma } from '@prisma/client';
-import { IAuditWriter, INotificationPublisher, NotificationInput } from '../contracts/interfaces';
+import {
+  DomainEvent,
+  IAuditWriter,
+  INotificationPublisher,
+  NotificationInput,
+} from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListNotificationsQueryDto } from './dto/notifications.dto';
@@ -34,6 +39,40 @@ export class NotificationsService implements INotificationPublisher {
         referenceEntity: input.referenceEntity ?? null,
         referenceId: input.referenceId ?? null,
       },
+    });
+  }
+
+  async publishFromEvent(
+    event: DomainEvent,
+    mapping: { category: NotificationCategory; title: string; message: string },
+  ): Promise<void> {
+    try {
+      await this.prisma.notification.create({
+        data: {
+          recipientUserId: event.actorId,
+          category: mapping.category,
+          title: mapping.title,
+          message: mapping.message,
+          referenceEntity: event.eventName,
+          referenceId: event.recordId,
+          idempotencyKey: event.idempotencyKey,
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return;
+      }
+      throw err;
+    }
+
+    await this.auditWriter.write({
+      actorId: event.actorId,
+      actionType: 'NOTIFICATION_CREATED',
+      affectedEntity: 'notifications',
+      affectedRecordId: event.recordId,
+      newValue: { category: mapping.category, eventName: event.eventName },
+      result: 'SUCCESS',
+      correlationId: event.correlationId,
     });
   }
 
