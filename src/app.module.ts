@@ -21,7 +21,7 @@ import { UsersModule } from './users/users.module';
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET', 'dev-only-change-in-env'),
         signOptions: {
-          expiresIn: config.get<number>('JWT_ACCESS_TTL_SECONDS', 900),
+          expiresIn: Number(config.get('JWT_ACCESS_TTL_SECONDS', 900)),
         },
       }),
     }),
