@@ -27,6 +27,17 @@ enum MfaType {
   TOTP
 }
 
+enum NotificationCategory {
+  TASK_ASSIGNED
+  DEADLINE_REMINDER
+  PROJECT_UPDATE
+  REVIEW_REQUEST
+  APPROVAL_REQUEST
+  QA_RESULT
+  ANNOUNCEMENT
+  SYSTEM_ALERT
+}
+
 model User {
   id                       String     @id @default(uuid()) @db.Uuid
   email                    String     @unique
@@ -48,9 +59,10 @@ model User {
   updatedAt                DateTime   @updatedAt @map("updated_at")
   deletedAt                DateTime?  @map("deleted_at")
 
-  sessions   Session[]
-  userRoles  UserRole[]
-  mfaMethods MfaMethod[]
+  sessions      Session[]
+  userRoles     UserRole[]
+  mfaMethods    MfaMethod[]
+  notifications Notification[]
 
   @@index([status])
   @@index([employeeId])
@@ -165,4 +177,23 @@ model AuditEvent {
   @@index([affectedEntity, affectedRecordId])
   @@index([actorId])
   @@map("audit_events")
+}
+
+model Notification {
+  id              String               @id @default(uuid()) @db.Uuid
+  recipientUserId String               @map("recipient_user_id") @db.Uuid
+  category        NotificationCategory
+  title           String
+  message         String
+  referenceEntity String?              @map("reference_entity")
+  referenceId     String?              @map("reference_id")
+  isRead          Boolean              @default(false) @map("is_read")
+  readAt          DateTime?            @map("read_at")
+  idempotencyKey  String?              @unique @map("idempotency_key")
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  recipient User @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, isRead])
+  @@map("notifications")
 }
