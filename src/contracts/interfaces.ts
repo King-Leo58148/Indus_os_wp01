@@ -62,6 +62,32 @@ export interface IEventBus {
   ): Promise<void>;
 }
 
+export interface UploadFileInput {
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType: string;
+  uploaderId: string;
+}
+
+export interface StoredFileMetadata {
+  key: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface DownloadedFile {
+  stream: NodeJS.ReadableStream;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface IStorageService {
+  upload(input: UploadFileInput): Promise<StoredFileMetadata>;
+  getDownloadStream(key: string): Promise<DownloadedFile>;
+  delete(key: string): Promise<void>;
+}
+
 export interface EmployeeProfileSummary {
   employeeId: string;
   userId: string;
