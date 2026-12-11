@@ -146,3 +146,23 @@ model MfaMethod {
   @@unique([userId, type])
   @@map("mfa_methods")
 }
+
+model AuditEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  actorId          String?  @map("actor_id") @db.Uuid
+  actionType       String   @map("action_type")
+  affectedEntity   String   @map("affected_entity")
+  affectedRecordId String   @map("affected_record_id")
+  previousValue    Json?    @map("previous_value")
+  newValue         Json?    @map("new_value")
+  sourceIp         String?  @map("source_ip")
+  sessionId        String?  @map("session_id") @db.Uuid
+  result           String
+  correlationId    String?  @map("correlation_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([affectedEntity, affectedRecordId])
+  @@index([actorId])
+  @@index([correlationId])
+  @@map("audit_events")
+}
