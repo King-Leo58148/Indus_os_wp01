@@ -1,0 +1,19 @@
+$kind: "http-request"
+name: "List My Notifications"
+order: 1000
+url: "{{baseUrl}}/notifications?page=1&pageSize=20"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+queryParams:
+  - key: "page"
+    value: "1"
+  - key: "pageSize"
+    value: "20"
+  - key: "unreadOnly"
+    value: "true"
+    disabled: true
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.items && res.items.length > 0) { pm.collectionVariables.set('notificationId', res.items[0].id); }"
+    language: "text/javascript"

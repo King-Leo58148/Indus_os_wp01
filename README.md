@@ -64,6 +64,9 @@ All routes are prefixed `/api/v1`.
 | POST | `/users/invitations` | Requires `users:invite` permission — `{ email, fullName, roleName?, scopeDivision?, employeeId? }` |
 | PATCH | `/users/:id/status` | Requires `users:manage` — activate/suspend/archive |
 | DELETE | `/users/:id/sessions/:sessionId` | Revoke a session (self, or `users:manage`) |
+| GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
+| PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
+| PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[] }`, muting a category suppresses future notifications in it |
 
 > **Note:** A plain `EMPLOYEE` account cannot self-enroll MFA — `/auth/mfa/enroll` requires an `mfaChallengeToken`, which login only issues to privileged accounts or accounts that already have MFA enabled. This matches the WP-01 spec ("MFA for privileged accounts"), not a bug.
 
@@ -127,6 +130,10 @@ postman/
         Invite User.request.yaml
         Update User Status (Suspend - Activate).request.yaml
         Revoke Session.request.yaml
+      Notifications/
+        List My Notifications.request.yaml
+        Mark Notification Read.request.yaml
+        Update Notification Preferences.request.yaml
   globals/
     workspace.globals.yaml
 ```
@@ -153,6 +160,7 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `mfaChallengeToken` | Auto-captured from `Login` response when MFA is required |
 | `sessionId` | Auto-captured from `Login` response |
 | `userId` | Set manually when needed (e.g. for `PATCH /users/:id/status`) |
+| `notificationId` | Auto-captured from the first item in `List My Notifications`' response |
 
 Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you don't need to copy tokens between requests by hand; just run them in order.
 
@@ -167,6 +175,9 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 7. Log in again as the new (non-privileged) user to confirm `mfaRequired: false`.
 8. **Update User Status** / **Revoke Session** / **Logout** — exercise the remaining admin/session endpoints.
 9. **Password Reset Request** → check console for the reset token → **Password Reset Confirm**.
+10. **List My Notifications** — captures `notificationId` from the first item (the admin's own direct `publish()` calls and any event-driven notifications both land here).
+11. **Mark Notification Read** — uses `{{notificationId}}`; re-running **List My Notifications** afterward shows it with `isRead: true`.
+12. **Update Notification Preferences** — mutes `ANNOUNCEMENT` by default; trigger a domain event or `publish()` call in that category afterward to confirm no new row is created.
 
 ### 6.5 Generating a TOTP code for MFA steps
 
