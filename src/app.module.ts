@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { ContractsModule } from './contracts/contracts.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
@@ -34,6 +35,7 @@ import { UsersModule } from './users/users.module';
     RbacModule,
     AuthModule,
     UsersModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
   providers: [
