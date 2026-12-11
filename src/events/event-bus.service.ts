@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DomainEvent, DomainEventName, IEventBus } from '../contracts/interfaces';
 
 type EventHandler<TPayload = Record<string, unknown>> = (
@@ -9,6 +9,7 @@ const MAX_SEEN_IDEMPOTENCY_KEYS = 10_000;
 
 @Injectable()
 export class EventBusService implements IEventBus {
+  private readonly logger = new Logger(EventBusService.name);
   private readonly subscribers = new Map<DomainEventName, EventHandler[]>();
   private readonly seenIdempotencyKeys = new Set<string>();
 
@@ -22,7 +23,19 @@ export class EventBusService implements IEventBus {
 
     const handlers = this.subscribers.get(event.eventName) ?? [];
     const erasedEvent = event as unknown as DomainEvent<Record<string, unknown>>;
-    await Promise.allSettled(handlers.map((handler) => handler(erasedEvent)));
+    const results = await Promise.allSettled(
+      handlers.map((handler) => this.runHandler(handler, erasedEvent)),
+    );
+
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        this.logger.error(
+          `Subscriber failed for event ${event.eventName} ` +
+            `(idempotencyKey=${event.idempotencyKey}, correlationId=${event.correlationId}): ` +
+            `${result.reason}`,
+        );
+      }
+    }
   }
 
   subscribe<TPayload = Record<string, unknown>>(
@@ -32,6 +45,17 @@ export class EventBusService implements IEventBus {
     const existing = this.subscribers.get(eventName) ?? [];
     existing.push(handler as EventHandler);
     this.subscribers.set(eventName, existing);
+  }
+
+  // Wrapping the call in an async function turns a synchronous throw from
+  // `handler` into a rejected promise, so Promise.allSettled still isolates
+  // this handler's failure from the others instead of the whole .map()
+  // throwing before every handler has been invoked.
+  private async runHandler(
+    handler: EventHandler,
+    event: DomainEvent<Record<string, unknown>>,
+  ): Promise<void> {
+    await handler(event);
   }
 
   private rememberIdempotencyKey(key: string): void {

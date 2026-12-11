@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EventBusService } from './event-bus.service';
 
 describe('EventBusService', () => {
@@ -49,5 +50,34 @@ describe('EventBusService', () => {
     await bus.emit(baseEvent({ idempotencyKey: 'idem-2' }));
 
     expect(healthy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still calls other subscribers when one subscriber throws synchronously', async () => {
+    const failingSync = jest.fn(() => {
+      throw new Error('sync boom');
+    });
+    const healthy = jest.fn();
+    bus.subscribe('task.assigned', failingSync);
+    bus.subscribe('task.assigned', healthy);
+
+    await bus.emit(baseEvent({ idempotencyKey: 'idem-sync' }));
+
+    expect(healthy).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs an error when a subscriber rejects, including eventName and idempotencyKey', async () => {
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const failing = jest.fn().mockRejectedValue(new Error('boom'));
+    bus.subscribe('task.assigned', failing);
+
+    await bus.emit(baseEvent({ idempotencyKey: 'idem-log' }));
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('task.assigned'),
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('idem-log'),
+    );
+    errorSpy.mockRestore();
   });
 });

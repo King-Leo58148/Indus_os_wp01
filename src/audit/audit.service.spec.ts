@@ -1,8 +1,16 @@
+import { Prisma } from '@prisma/client';
 import { AuditService } from './audit.service';
+
+function uniqueConstraintError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: '5.22.0',
+  });
+}
 
 describe('AuditService', () => {
   const mockPrisma = {
-    auditEvent: { findFirst: jest.fn(), create: jest.fn() },
+    auditEvent: { create: jest.fn() },
   };
   let service: AuditService;
 
@@ -12,7 +20,7 @@ describe('AuditService', () => {
   });
 
   it('creates an audit_events row with the given fields', async () => {
-    mockPrisma.auditEvent.findFirst.mockResolvedValue(null);
+    mockPrisma.auditEvent.create.mockResolvedValue({});
     await service.write({
       actorId: 'user-1',
       actionType: 'AUTH_LOGIN',
@@ -35,7 +43,7 @@ describe('AuditService', () => {
   });
 
   it('persists a null actorId for system/anonymous actions', async () => {
-    mockPrisma.auditEvent.findFirst.mockResolvedValue(null);
+    mockPrisma.auditEvent.create.mockResolvedValue({});
     await service.write({
       actorId: null,
       actionType: 'AUTH_LOGIN',
@@ -48,16 +56,33 @@ describe('AuditService', () => {
     });
   });
 
-  it('skips the insert when a row with the same correlationId and actionType already exists', async () => {
-    mockPrisma.auditEvent.findFirst.mockResolvedValue({ id: 'existing-row' });
-    await service.write({
-      actorId: 'user-1',
-      actionType: 'USER_INVITE',
-      affectedEntity: 'users',
-      affectedRecordId: 'user-2',
-      result: 'SUCCESS',
-      correlationId: 'corr-1',
-    });
-    expect(mockPrisma.auditEvent.create).not.toHaveBeenCalled();
+  it('swallows a unique-constraint violation on (correlationId, actionType) as an idempotent no-op', async () => {
+    mockPrisma.auditEvent.create.mockRejectedValue(uniqueConstraintError());
+
+    await expect(
+      service.write({
+        actorId: 'user-1',
+        actionType: 'USER_INVITE',
+        affectedEntity: 'users',
+        affectedRecordId: 'user-2',
+        result: 'SUCCESS',
+        correlationId: 'corr-1',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('still throws for a non-unique-constraint database error', async () => {
+    mockPrisma.auditEvent.create.mockRejectedValue(new Error('connection lost'));
+
+    await expect(
+      service.write({
+        actorId: 'user-1',
+        actionType: 'USER_INVITE',
+        affectedEntity: 'users',
+        affectedRecordId: 'user-2',
+        result: 'SUCCESS',
+        correlationId: 'corr-1',
+      }),
+    ).rejects.toThrow('connection lost');
   });
 });

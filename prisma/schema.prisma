@@ -161,8 +161,8 @@ model AuditEvent {
   correlationId    String?  @map("correlation_id")
   createdAt        DateTime @default(now()) @map("created_at")
 
+  @@unique([correlationId, actionType])
   @@index([affectedEntity, affectedRecordId])
   @@index([actorId])
-  @@index([correlationId])
   @@map("audit_events")
 }
