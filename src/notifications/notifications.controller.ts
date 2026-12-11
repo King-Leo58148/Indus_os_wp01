@@ -1,15 +1,19 @@
-import { Controller, Get, Param, ParseUUIDPipe, Patch, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
-import { ListNotificationsQueryDto } from './dto/notifications.dto';
+import { UsersService } from '../users/users.service';
+import { ListNotificationsQueryDto, NotificationPreferencesDto } from './dto/notifications.dto';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly usersService: UsersService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: "List the authenticated user's notifications" })
@@ -18,6 +22,15 @@ export class NotificationsController {
     @Query() query: ListNotificationsQueryDto,
   ) {
     return this.notificationsService.findForUser(req.user.userId, query);
+  }
+
+  @Patch('preferences')
+  @ApiOperation({ summary: 'Mute/unmute notification categories' })
+  updatePreferences(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Body() dto: NotificationPreferencesDto,
+  ) {
+    return this.usersService.updateNotificationPreferences(req.user.userId, dto);
   }
 
   @Patch(':id/read')

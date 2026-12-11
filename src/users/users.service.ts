@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { UserStatus } from '@prisma/client';
+import { NotificationCategory, UserStatus } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import {
   IAuditWriter,
@@ -13,6 +13,7 @@ import {
   IEmployeeDirectoryPort,
 } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
+import { NotificationPreferencesDto } from '../notifications/dto/notifications.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { InviteUserDto, UpdateUserStatusDto } from './dto/users.dto';
 
@@ -207,5 +208,16 @@ export class UsersService {
     });
 
     return { success: true };
+  }
+
+  async updateNotificationPreferences(
+    userId: string,
+    dto: NotificationPreferencesDto,
+  ): Promise<{ mutedCategories: NotificationCategory[] }> {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { notificationPreferences: { mutedCategories: dto.mutedCategories } },
+    });
+    return user.notificationPreferences as { mutedCategories: NotificationCategory[] };
   }
 }

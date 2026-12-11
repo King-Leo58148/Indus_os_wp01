@@ -39,7 +39,7 @@ describe('NotificationsService', () => {
   let service: NotificationsService;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     mockPrisma.user.findUnique.mockResolvedValue({ notificationPreferences: {} });
     service = new NotificationsService(mockPrisma as never, mockAuditWriter as never);
   });
@@ -150,6 +150,53 @@ describe('NotificationsService', () => {
       await expect(
         service.publishFromEvent(event, { category: 'TASK_ASSIGNED', title: 't', message: 'm' }),
       ).rejects.toThrow('connection lost');
+    });
+  });
+
+  describe('mute preferences', () => {
+    it('publish() does not create a row when the recipient has muted that category', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        notificationPreferences: { mutedCategories: ['ANNOUNCEMENT'] },
+      });
+
+      await service.publish({
+        recipientUserId: 'user-1',
+        category: 'ANNOUNCEMENT',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('publish() creates a row when the category is not muted', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ notificationPreferences: {} });
+      mockPrisma.notification.create.mockResolvedValue({});
+
+      await service.publish({
+        recipientUserId: 'user-1',
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockPrisma.notification.create).toHaveBeenCalled();
+    });
+
+    it('publishFromEvent() does not create a row or write audit when the recipient has muted that category', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        notificationPreferences: { mutedCategories: ['TASK_ASSIGNED'] },
+      });
+      const event = sampleEvent();
+
+      await service.publishFromEvent(event, {
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
     });
   });
 

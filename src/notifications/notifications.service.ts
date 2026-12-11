@@ -30,6 +30,10 @@ export class NotificationsService implements INotificationPublisher {
   ) {}
 
   async publish(input: NotificationInput): Promise<void> {
+    if (await this.isMuted(input.recipientUserId, input.category)) {
+      return;
+    }
+
     await this.prisma.notification.create({
       data: {
         recipientUserId: input.recipientUserId,
@@ -46,6 +50,10 @@ export class NotificationsService implements INotificationPublisher {
     event: DomainEvent,
     mapping: { category: NotificationCategory; title: string; message: string },
   ): Promise<void> {
+    if (await this.isMuted(event.actorId, mapping.category)) {
+      return;
+    }
+
     try {
       await this.prisma.notification.create({
         data: {
@@ -108,5 +116,11 @@ export class NotificationsService implements INotificationPublisher {
     if (count === 0) {
       throw new NotFoundException('Notification not found');
     }
+  }
+
+  private async isMuted(userId: string, category: NotificationCategory): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const prefs = (user?.notificationPreferences ?? {}) as { mutedCategories?: NotificationCategory[] };
+    return (prefs.mutedCategories ?? []).includes(category);
   }
 }

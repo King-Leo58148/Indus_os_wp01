@@ -5,6 +5,9 @@ describe('NotificationsController', () => {
     findForUser: jest.fn(),
     markRead: jest.fn(),
   };
+  const mockUsersService = {
+    updateNotificationPreferences: jest.fn(),
+  };
   let controller: NotificationsController;
 
   const reqWithUser = (userId: string) =>
@@ -12,7 +15,10 @@ describe('NotificationsController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    controller = new NotificationsController(mockNotificationsService as never);
+    controller = new NotificationsController(
+      mockNotificationsService as never,
+      mockUsersService as never,
+    );
   });
 
   it('getAll calls service.findForUser with the authenticated user id and query', async () => {
@@ -30,5 +36,14 @@ describe('NotificationsController', () => {
     await controller.markRead(reqWithUser('user-1'), 'notif-1');
 
     expect(mockNotificationsService.markRead).toHaveBeenCalledWith('user-1', 'notif-1');
+  });
+
+  it('updatePreferences calls usersService.updateNotificationPreferences with the authenticated user id and dto', async () => {
+    mockUsersService.updateNotificationPreferences.mockResolvedValue({ mutedCategories: ['ANNOUNCEMENT'] });
+    const dto = { mutedCategories: ['ANNOUNCEMENT'] };
+
+    await controller.updatePreferences(reqWithUser('user-1'), dto as never);
+
+    expect(mockUsersService.updateNotificationPreferences).toHaveBeenCalledWith('user-1', dto);
   });
 });
