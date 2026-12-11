@@ -1,0 +1,11 @@
+$kind: "http-request"
+name: "Update Notification Preferences"
+order: 3000
+url: "{{baseUrl}}/notifications/preferences"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"]\n}"

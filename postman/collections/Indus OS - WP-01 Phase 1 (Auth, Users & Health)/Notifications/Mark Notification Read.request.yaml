@@ -1,0 +1,7 @@
+$kind: "http-request"
+name: "Mark Notification Read"
+order: 2000
+url: "{{baseUrl}}/notifications/{{notificationId}}/read"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"

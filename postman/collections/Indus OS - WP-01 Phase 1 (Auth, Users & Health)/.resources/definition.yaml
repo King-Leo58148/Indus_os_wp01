@@ -13,3 +13,5 @@ variables:
     value: ""
   - key: "sessionId"
     value: ""
+  - key: "notificationId"
+    value: ""
