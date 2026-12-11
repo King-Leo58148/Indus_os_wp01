@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
@@ -27,6 +29,8 @@ import { UsersModule } from './users/users.module';
     }),
     PrismaModule,
     ContractsModule,
+    AuditModule,
+    EventsModule,
     RbacModule,
     AuthModule,
     UsersModule,
