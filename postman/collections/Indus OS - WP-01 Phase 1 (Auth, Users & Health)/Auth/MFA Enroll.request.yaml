@@ -1,0 +1,14 @@
+$kind: "http-request"
+name: "MFA Enroll"
+order: 1500
+url: "{{baseUrl}}/auth/mfa/enroll"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.secret) { pm.collectionVariables.set('mfaSecret', res.secret); }"
+    language: "text/javascript"

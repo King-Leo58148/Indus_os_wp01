@@ -7,6 +7,8 @@ variables:
     value: ""
   - key: "mfaChallengeToken"
     value: ""
+  - key: "mfaSecret"
+    value: ""
   - key: "userId"
     value: ""
   - key: "sessionId"
