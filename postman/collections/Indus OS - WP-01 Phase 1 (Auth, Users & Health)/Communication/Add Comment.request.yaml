@@ -1,0 +1,26 @@
+$kind: "http-request"
+name: "Add Comment"
+order: 6000
+url: "{{baseUrl}}/communication/discussions/{{discussionId}}/comments"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "body": "Agreed, smaller PRs review faster."
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the comment on the target discussion', () => {
+        pm.expect(res.discussionId).to.eql(pm.collectionVariables.get('discussionId'));
+        pm.expect(res.body).to.eql('Agreed, smaller PRs review faster.');
+      });
+    language: "text/javascript"

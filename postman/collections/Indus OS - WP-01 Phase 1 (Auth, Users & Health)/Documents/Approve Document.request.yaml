@@ -1,0 +1,28 @@
+$kind: "http-request"
+name: "Approve Document"
+order: 7000
+url: "{{baseUrl}}/documents/{{documentId}}/approvals"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "decision": "APPROVED",
+      "comment": "Looks good"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('records the approval decision against the document', () => {
+        pm.expect(res.documentId).to.eql(pm.collectionVariables.get('documentId'));
+        pm.expect(res.decision).to.eql('APPROVED');
+        pm.expect(res.comment).to.eql('Looks good');
+      });
+    language: "text/javascript"

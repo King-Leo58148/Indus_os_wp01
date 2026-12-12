@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { AdminModule } from './admin/admin.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { CommunicationModule } from './communication/communication.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { DocumentsModule } from './documents/documents.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -13,6 +16,8 @@ import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
+import { SearchModule } from './search/search.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -36,6 +41,11 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     UsersModule,
     NotificationsModule,
+    StorageModule,
+    DocumentsModule,
+    AdminModule,
+    SearchModule,
+    CommunicationModule,
   ],
   controllers: [HealthController],
   providers: [

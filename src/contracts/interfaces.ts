@@ -62,6 +62,38 @@ export interface IEventBus {
   ): Promise<void>;
 }
 
+export interface UploadFileInput {
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType: string;
+  uploaderId: string;
+}
+
+export interface StoredFileMetadata {
+  key: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface DownloadedFile {
+  stream: NodeJS.ReadableStream;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface StorageHealth {
+  ok: boolean;
+  detail?: string;
+}
+
+export interface IStorageService {
+  upload(input: UploadFileInput): Promise<StoredFileMetadata>;
+  getDownloadStream(key: string): Promise<DownloadedFile>;
+  delete(key: string): Promise<void>;
+  healthCheck(): Promise<StorageHealth>;
+}
+
 export interface EmployeeProfileSummary {
   employeeId: string;
   userId: string;
@@ -91,4 +123,33 @@ export interface EmailMessage {
 
 export interface IEmailSender {
   send(message: EmailMessage): Promise<void>;
+}
+
+export interface SearchResultItem {
+  sourceType: string;
+  id: string;
+  title: string;
+  snippet: string | null;
+  updatedAt: string;
+}
+
+/**
+ * Inbound port for federated search over Dev 2/3 entities (tasks, projects,
+ * products, etc). Dev 1 uses an empty stub implementation during independent
+ * development; each result's permission check is the responsibility of the
+ * real provider swapped in at Phase 4 integration.
+ */
+export interface ISearchableSourcePort {
+  search(query: string, requesterUserId: string): Promise<SearchResultItem[]>;
+}
+
+/**
+ * Inbound port implemented by Dev 2's task service, for linking a meeting
+ * action item to one of their tasks. Dev 1 uses a stub implementation
+ * during independent development: it cannot confirm the task is real, so
+ * it never rejects a link — Phase 4 integration swaps in a provider that
+ * actually validates taskId against Dev 2's tasks table.
+ */
+export interface ITaskLinkPort {
+  taskExists(taskId: string): Promise<boolean>;
 }

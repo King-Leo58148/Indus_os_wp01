@@ -1,0 +1,18 @@
+$kind: "http-request"
+name: "Download Document Version"
+order: 6000
+url: "{{baseUrl}}/documents/{{documentId}}/download"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('streams the file with attachment headers', () => {
+        pm.expect(pm.response.headers.get('Content-Type')).to.be.a('string');
+        pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment');
+        pm.expect(Number(pm.response.headers.get('Content-Length'))).to.be.above(0);
+      });
+    language: "text/javascript"

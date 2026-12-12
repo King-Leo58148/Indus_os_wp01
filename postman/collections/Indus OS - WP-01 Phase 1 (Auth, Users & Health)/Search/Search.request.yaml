@@ -1,0 +1,33 @@
+$kind: "http-request"
+name: "Search"
+order: 1000
+url: "{{baseUrl}}/search?q=policy&page=1&pageSize=20"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+queryParams:
+  - key: "q"
+    value: "policy"
+  - key: "page"
+    value: "1"
+  - key: "pageSize"
+    value: "20"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns a paginated, permission-filtered envelope', () => {
+        pm.expect(res.items).to.be.an('array');
+        pm.expect(res.total).to.be.a('number');
+        pm.expect(res.page).to.eql(1);
+        pm.expect(res.pageSize).to.eql(20);
+        res.items.forEach((item) => {
+          pm.expect(item).to.have.property('sourceType');
+          pm.expect(item).to.have.property('id');
+          pm.expect(item).to.have.property('title');
+        });
+      });
+    language: "text/javascript"

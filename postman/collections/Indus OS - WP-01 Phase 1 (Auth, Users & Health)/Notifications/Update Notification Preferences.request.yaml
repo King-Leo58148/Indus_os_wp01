@@ -9,3 +9,12 @@ headers:
 body:
   type: "json"
   content: "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"]\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('persists the muted categories list', () => {
+        pm.expect(pm.response.json().mutedCategories).to.eql(['ANNOUNCEMENT']);
+      });
+    language: "text/javascript"

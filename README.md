@@ -67,6 +67,34 @@ All routes are prefixed `/api/v1`.
 | GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
 | PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
 | PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[] }`, muting a category suppresses future notifications in it |
+| POST | `/documents` | Requires `documents:create` — `{ title, description? }`, creates a `DRAFT` document owned by the caller |
+| GET | `/documents` | Requires `documents:view` — `?page&pageSize&status` (max `pageSize` 100), visible org-wide |
+| GET | `/documents/:id` | Requires `documents:view` |
+| PATCH | `/documents/:id` | Requires `documents:create` **and** caller must own the document (403 otherwise) — `{ title?, description? }` |
+| POST | `/documents/:id/versions` | Requires `documents:create` **and** ownership — multipart `file` upload (50 MiB hard cap; the configurable MIME allowlist/size limit from `STORAGE_*` env vars is enforced underneath) |
+| GET | `/documents/:id/download` | Requires `documents:view` — streams the latest uploaded version; 404 if none has been uploaded |
+| POST | `/documents/:id/approvals` | Requires `documents:approve` — `{ decision: "APPROVED"|"REJECTED", comment? }`; only valid while the document is `DRAFT` (409 otherwise); `APPROVED` emits `document.approved` on the event bus, both decisions write an audit record |
+| GET | `/admin/roles` | Requires `roles:manage` — lists roles with their flattened `permissions: string[]` |
+| POST | `/admin/roles` | Requires `roles:manage` — `{ name, description?, isPrivileged? }`; 409 if the name already exists |
+| PUT | `/admin/roles/:id/permissions` | Requires `roles:manage` — `{ permissionCodes: string[] }`; **replaces** the role's entire permission set (400 on an unknown code) |
+| GET | `/admin/health` | Requires `admin:health` — DB ping, storage `healthCheck()`, and `background_jobs` status counts/most-recent-failure; `status` is `ok` only when DB and storage both succeed |
+| GET | `/admin/integrations` | Requires `admin:health` — `integration_connections` rows (provider/status/lastSyncedAt/lastError only; the schema stores no credentials, so there is nothing to redact) |
+| GET | `/admin/settings` | Requires `admin:settings` — all `system_settings` rows folded into one `{ key: value }` object |
+| PATCH | `/admin/settings` | Requires `admin:settings` — `{ settings: { [key]: value } }`; upserts each key and writes one audit record covering all of them |
+| GET | `/audit` | Requires `audit:view` — `?page&pageSize&actorId&affectedEntity&affectedRecordId&actionType&from&to` (max `pageSize` 100), queries `audit_events` |
+| GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
+| POST | `/communication/announcements` | Requires `announcements:create` — `{ title, body, targetDivision? }` |
+| GET | `/communication/announcements` | Requires auth only — `?page&pageSize` |
+| POST | `/communication/announcements/:id/acknowledge` | Requires auth only — idempotent; acknowledging twice returns the same `{ acknowledged: true }` instead of erroring |
+| POST | `/communication/discussions` | Requires `discussions:create` — `{ title }` |
+| GET | `/communication/discussions` | Requires auth only — `?page&pageSize` |
+| POST | `/communication/discussions/:id/comments` | Requires `discussions:create` — `{ body }`; 404 if the discussion doesn't exist |
+| GET | `/communication/discussions/:id/comments` | Requires auth only — `?page&pageSize` |
+| POST | `/communication/meetings` | Requires `meetings:create` — `{ title, agenda?, notes?, decisions?, scheduledAt, participantUserIds?: string[] }` |
+| GET | `/communication/meetings` | Requires auth only — `?page&pageSize` |
+| GET | `/communication/meetings/:id` | Requires auth only — includes `participants` and `actionItems` |
+| POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
+| PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
 > **Note:** A plain `EMPLOYEE` account cannot self-enroll MFA — `/auth/mfa/enroll` requires an `mfaChallengeToken`, which login only issues to privileged accounts or accounts that already have MFA enabled. This matches the WP-01 spec ("MFA for privileged accounts"), not a bug.
 
@@ -134,6 +162,39 @@ postman/
         List My Notifications.request.yaml
         Mark Notification Read.request.yaml
         Update Notification Preferences.request.yaml
+      Documents/
+        Create Document.request.yaml
+        List Documents.request.yaml
+        Get Document.request.yaml
+        Update Document.request.yaml
+        Upload Document Version.request.yaml
+        Download Document Version.request.yaml
+        Approve Document.request.yaml
+      Admin/
+        List Roles.request.yaml
+        Create Role.request.yaml
+        Update Role Permissions.request.yaml
+        System Health.request.yaml
+        List Integrations.request.yaml
+        Get Settings.request.yaml
+        Update Settings.request.yaml
+      Audit/
+        List Audit Events.request.yaml
+      Search/
+        Search.request.yaml
+      Communication/
+        Create Announcement.request.yaml
+        List Announcements.request.yaml
+        Acknowledge Announcement.request.yaml
+        Create Discussion.request.yaml
+        List Discussions.request.yaml
+        Add Comment.request.yaml
+        List Comments.request.yaml
+        Create Meeting.request.yaml
+        List Meetings.request.yaml
+        Get Meeting.request.yaml
+        Add Action Item.request.yaml
+        Update Action Item.request.yaml
   globals/
     workspace.globals.yaml
 ```
@@ -161,6 +222,12 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `sessionId` | Auto-captured from `Login` response |
 | `userId` | Set manually when needed (e.g. for `PATCH /users/:id/status`) |
 | `notificationId` | Auto-captured from the first item in `List My Notifications`' response |
+| `documentId` | Auto-captured from `Create Document`'s response |
+| `roleId` | Auto-captured from `List Roles` (the seeded `SUPER_ADMIN` row) or `Create Role`'s response |
+| `announcementId` | Auto-captured from `Create Announcement`'s response |
+| `discussionId` | Auto-captured from `Create Discussion`'s response |
+| `meetingId` | Auto-captured from `Create Meeting`'s response |
+| `actionItemId` | Auto-captured from `Add Action Item`'s response |
 
 Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you don't need to copy tokens between requests by hand; just run them in order.
 
@@ -178,6 +245,28 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 10. **List My Notifications** — captures `notificationId` from the first item (the admin's own direct `publish()` calls and any event-driven notifications both land here).
 11. **Mark Notification Read** — uses `{{notificationId}}`; re-running **List My Notifications** afterward shows it with `isRead: true`.
 12. **Update Notification Preferences** — mutes `ANNOUNCEMENT` by default; trigger a domain event or `publish()` call in that category afterward to confirm no new row is created.
+13. **Create Document** — captures `documentId` from the response.
+14. **List Documents** / **Get Document** — sanity check the new document is visible (`documents:view` is enough; no ownership check on reads).
+15. **Update Document** — succeeds for the owner; try it as a different user to see the 403.
+16. **Upload Document Version** — point the request's `file` field at a real local file matching `STORAGE_ALLOWED_MIME_TYPES`/`STORAGE_MAX_FILE_SIZE_MB` first (the saved request ships with a placeholder `src` path).
+17. **Download Document Version** — streams the bytes just uploaded back; run it before any version exists to see the 404.
+18. **Approve Document** — `documents:approve` only; re-running it on the same document after a decision returns 409 (no re-review in this phase).
+19. **List Roles** — captures `roleId` from the seeded `SUPER_ADMIN` row; re-run after **Create Role** to see the new role too.
+20. **Create Role** — captures `roleId` from the response; re-running it with the same `name` returns 409.
+21. **Update Role Permissions** — replaces whatever role `{{roleId}}` currently points at with exactly `["documents:view", "documents:approve"]`; run against the `REVIEWER` role from step 20, not `SUPER_ADMIN`, unless you intend to narrow the admin account's own access.
+22. **System Health** — `status: "degraded"` is expected wherever the DB or S3/local storage isn't actually reachable; that's the signal working, not a bug.
+23. **List Integrations** — empty array until something writes an `integration_connections` row (none of Dev 1's endpoints create one yet; Dev 2/3 would on real OAuth connect).
+24. **Get Settings** / **Update Settings** — `Update Settings` upserts `maintenanceMode`; re-run **Get Settings** afterward to confirm it stuck.
+25. **List Audit Events** — by now there are rows from documents, roles, and settings actions above; try the disabled `actionType`/`affectedEntity`/date filters to scope it down.
+26. **Search** — `q=policy` matches the seeded "Example Policy Document" title from **Create Document** only if the caller has `documents:view`; the stub `ISearchableSourcePort` source always returns empty until Phase 4.
+27. **Create Announcement** — captures `announcementId`.
+28. **List Announcements** / **Acknowledge Announcement** — acknowledging is idempotent; run it twice and confirm the second call still returns `{ acknowledged: true }` rather than an error.
+29. **Create Discussion** — captures `discussionId`.
+30. **List Discussions** / **Add Comment** / **List Comments** — confirm the comment just added shows up.
+31. **Create Meeting** — captures `meetingId`.
+32. **List Meetings** / **Get Meeting** — confirm `participants`/`actionItems` arrays are present (empty is fine before step 33).
+33. **Add Action Item** — captures `actionItemId`; status starts `OPEN`.
+34. **Update Action Item** — moves it to `DONE`; try `linkedTaskId` too (the stub `ITaskLinkPort` accepts any UUID today — real validation arrives at Phase 4).
 
 ### 6.5 Generating a TOTP code for MFA steps
 

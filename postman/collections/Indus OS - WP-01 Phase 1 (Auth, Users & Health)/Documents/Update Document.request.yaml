@@ -1,0 +1,26 @@
+$kind: "http-request"
+name: "Update Document"
+order: 4000
+url: "{{baseUrl}}/documents/{{documentId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Example Policy Document (revised)"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('title is updated and document stays DRAFT', () => {
+        pm.expect(res.title).to.eql('Example Policy Document (revised)');
+        pm.expect(res.status).to.eql('DRAFT');
+      });
+    language: "text/javascript"

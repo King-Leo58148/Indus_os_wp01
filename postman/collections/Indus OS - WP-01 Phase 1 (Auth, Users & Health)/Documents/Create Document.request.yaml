@@ -1,0 +1,31 @@
+$kind: "http-request"
+name: "Create Document"
+order: 1000
+url: "{{baseUrl}}/documents"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Example Policy Document",
+      "description": "Sample document created from Postman"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('returns a new DRAFT document owned by the caller', () => {
+        pm.expect(res.id).to.be.a('string');
+        pm.expect(res.title).to.eql('Example Policy Document');
+        pm.expect(res.status).to.eql('DRAFT');
+        pm.expect(res.latestVersion).to.be.null;
+      });
+
+      if (res.id) { pm.collectionVariables.set('documentId', res.id); }
+    language: "text/javascript"

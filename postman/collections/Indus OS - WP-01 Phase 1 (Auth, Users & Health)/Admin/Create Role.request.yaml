@@ -1,0 +1,31 @@
+$kind: "http-request"
+name: "Create Role"
+order: 2000
+url: "{{baseUrl}}/admin/roles"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "name": "REVIEWER",
+      "description": "Reviews and approves submitted documents",
+      "isPrivileged": false
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the role with the given name and no permissions yet', () => {
+        pm.expect(res.name).to.eql('REVIEWER');
+        pm.expect(res.isPrivileged).to.eql(false);
+        pm.expect(res.permissions).to.eql([]);
+      });
+
+      if (res.id) { pm.collectionVariables.set('roleId', res.id); }
+    language: "text/javascript"

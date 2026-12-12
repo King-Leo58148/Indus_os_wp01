@@ -1,0 +1,30 @@
+$kind: "http-request"
+name: "Create Announcement"
+order: 1000
+url: "{{baseUrl}}/communication/announcements"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Office closed Dec 25",
+      "body": "The office will be closed for the holiday.",
+      "targetDivision": "Engineering"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the announcement with the given title/body', () => {
+        pm.expect(res.title).to.eql('Office closed Dec 25');
+        pm.expect(res.body).to.eql('The office will be closed for the holiday.');
+      });
+
+      if (res.id) { pm.collectionVariables.set('announcementId', res.id); }
+    language: "text/javascript"

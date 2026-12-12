@@ -1,0 +1,24 @@
+$kind: "http-request"
+name: "List Roles"
+order: 1000
+url: "{{baseUrl}}/admin/roles"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns an array of roles with a permissions array on each', () => {
+        pm.expect(res).to.be.an('array');
+        if (res.length > 0) {
+          pm.expect(res[0]).to.have.property('permissions').that.is.an('array');
+        }
+      });
+
+      const seeded = res.find((r) => r.name === 'SUPER_ADMIN');
+      if (seeded) { pm.collectionVariables.set('roleId', seeded.id); }
+    language: "text/javascript"

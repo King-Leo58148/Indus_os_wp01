@@ -20,6 +20,9 @@ async function main() {
     { code: 'audit:view', module: 'audit', action: PermissionAction.VIEW, description: 'Query audit logs' },
     { code: 'admin:health', module: 'admin', action: PermissionAction.VIEW, description: 'View system health and integrations' },
     { code: 'admin:settings', module: 'admin', action: PermissionAction.ADMIN, description: 'Modify system settings' },
+    { code: 'announcements:create', module: 'communication', action: PermissionAction.CREATE, description: 'Publish announcements' },
+    { code: 'discussions:create', module: 'communication', action: PermissionAction.CREATE, description: 'Start discussion threads and comment' },
+    { code: 'meetings:create', module: 'communication', action: PermissionAction.CREATE, description: 'Schedule meetings and manage action items' },
   ];
 
   for (const perm of defaultPermissions) {

@@ -1,0 +1,28 @@
+$kind: "http-request"
+name: "Upload Document Version"
+order: 5000
+url: "{{baseUrl}}/documents/{{documentId}}/versions"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+description: "`src` below is a placeholder path. Point it at a real local file (type/size must match STORAGE_ALLOWED_MIME_TYPES / STORAGE_MAX_FILE_SIZE_MB) before running this request."
+body:
+  type: "formdata"
+  content:
+    - key: "file"
+      type: "file"
+      src: "./sample.pdf"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates a version with filename, mime type and size recorded', () => {
+        pm.expect(res.versionNumber).to.be.a('number');
+        pm.expect(res.originalFilename).to.be.a('string');
+        pm.expect(res.mimeType).to.be.a('string');
+        pm.expect(res.sizeBytes).to.be.a('number');
+      });
+    language: "text/javascript"
