@@ -63,6 +63,7 @@ model User {
   userRoles     UserRole[]
   mfaMethods    MfaMethod[]
   notifications Notification[]
+  documents     Document[]
 
   @@index([status])
   @@index([employeeId])
@@ -177,6 +178,68 @@ model AuditEvent {
   @@index([affectedEntity, affectedRecordId])
   @@index([actorId])
   @@map("audit_events")
+}
+
+enum DocumentStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+model Document {
+  id          String         @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  ownerUserId String         @map("owner_user_id") @db.Uuid
+  status      DocumentStatus @default(DRAFT)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  owner     User               @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  versions  DocumentVersion[]
+  approvals DocumentApproval[]
+
+  @@index([ownerUserId])
+  @@index([status])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id               String   @id @default(uuid()) @db.Uuid
+  documentId       String   @map("document_id") @db.Uuid
+  versionNumber    Int      @map("version_number")
+  storageKey       String   @map("storage_key")
+  originalFilename String   @map("original_filename")
+  mimeType         String   @map("mime_type")
+  sizeBytes        Int      @map("size_bytes")
+  uploadedByUserId String   @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId])
+  @@map("document_versions")
+}
+
+model DocumentApproval {
+  id             String           @id @default(uuid()) @db.Uuid
+  documentId     String           @map("document_id") @db.Uuid
+  approverUserId String           @map("approver_user_id") @db.Uuid
+  decision       ApprovalDecision
+  comment        String?
+  correlationId  String           @map("correlation_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("document_approvals")
 }
 
 model Notification {
