@@ -150,6 +150,9 @@ export class DocumentsService {
     if (document.ownerUserId !== userId) {
       throw new ForbiddenException('Only the document owner may edit it');
     }
+    if (document.status !== DocumentStatus.DRAFT) {
+      throw new ConflictException('Document is no longer editable');
+    }
 
     const updated = await this.prisma.document.update({
       where: { id },
@@ -171,6 +174,9 @@ export class DocumentsService {
     }
     if (document.ownerUserId !== userId) {
       throw new ForbiddenException('Only the document owner may add a version');
+    }
+    if (document.status !== DocumentStatus.DRAFT) {
+      throw new ConflictException('Document is no longer editable');
     }
 
     const nextVersionNumber =

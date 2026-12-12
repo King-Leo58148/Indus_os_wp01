@@ -85,8 +85,16 @@ export class DocumentsController {
     const file = await this.documentsService.getDownloadStream(id);
     res.set({
       'Content-Type': file.mimeType,
-      'Content-Disposition': `attachment; filename="${file.originalFilename}"`,
       'Content-Length': String(file.sizeBytes),
+    });
+    res.attachment(file.originalFilename);
+
+    file.stream.on('error', () => {
+      if (!res.writableEnded) res.end();
+    });
+    res.on('close', () => {
+      const stream = file.stream as NodeJS.ReadableStream & { destroy?: () => void };
+      if (typeof stream.destroy === 'function') stream.destroy();
     });
     file.stream.pipe(res);
   }

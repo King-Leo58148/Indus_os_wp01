@@ -80,26 +80,80 @@ describe('DocumentsController', () => {
     });
   });
 
-  it('download sets Content-Type/Content-Disposition and pipes the stream to the response', async () => {
-    const pipe = jest.fn();
+  function makeFakeStreamAndRes() {
+    const streamHandlers: Record<string, (...args: unknown[]) => void> = {};
+    const stream = {
+      on: jest.fn((event: string, handler: (...args: unknown[]) => void) => {
+        streamHandlers[event] = handler;
+        return stream;
+      }),
+      pipe: jest.fn(),
+    };
+    const resHandlers: Record<string, (...args: unknown[]) => void> = {};
+    const res = {
+      set: jest.fn(),
+      attachment: jest.fn(),
+      end: jest.fn(),
+      writableEnded: false,
+      on: jest.fn((event: string, handler: (...args: unknown[]) => void) => {
+        resHandlers[event] = handler;
+        return res;
+      }),
+    };
+    return { stream, res, streamHandlers, resHandlers };
+  }
+
+  it('download sets Content-Type/Content-Length, sets the attachment filename, and pipes the stream to the response', async () => {
+    const { stream, res } = makeFakeStreamAndRes();
     mockDocumentsService.getDownloadStream.mockResolvedValue({
-      stream: { pipe },
+      stream,
       mimeType: 'application/pdf',
       sizeBytes: 42,
       originalFilename: 'a.pdf',
     });
-    const res = { set: jest.fn() } as never;
 
-    await controller.download('doc-1', res);
+    await controller.download('doc-1', res as never);
 
-    expect((res as { set: jest.Mock }).set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': expect.stringContaining('a.pdf'),
-        'Content-Length': '42',
-      }),
+    expect(res.set).toHaveBeenCalledWith(
+      expect.objectContaining({ 'Content-Type': 'application/pdf', 'Content-Length': '42' }),
     );
-    expect(pipe).toHaveBeenCalledWith(res);
+    expect(res.set.mock.calls[0][0]).not.toHaveProperty('Content-Disposition');
+    expect(res.attachment).toHaveBeenCalledWith('a.pdf');
+    expect(stream.pipe).toHaveBeenCalledWith(res);
+  });
+
+  it('download attaches an error handler to the stream that ends the response instead of crashing', async () => {
+    const { stream, res, streamHandlers } = makeFakeStreamAndRes();
+    mockDocumentsService.getDownloadStream.mockResolvedValue({
+      stream,
+      mimeType: 'application/pdf',
+      sizeBytes: 42,
+      originalFilename: 'a.pdf',
+    });
+
+    await controller.download('doc-1', res as never);
+
+    expect(stream.on).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(() => streamHandlers.error(new Error('boom'))).not.toThrow();
+    expect(res.end).toHaveBeenCalled();
+  });
+
+  it('download destroys the stream when the client disconnects', async () => {
+    const destroy = jest.fn();
+    const { stream, res, resHandlers } = makeFakeStreamAndRes();
+    (stream as { destroy?: jest.Mock }).destroy = destroy;
+    mockDocumentsService.getDownloadStream.mockResolvedValue({
+      stream,
+      mimeType: 'application/pdf',
+      sizeBytes: 42,
+      originalFilename: 'a.pdf',
+    });
+
+    await controller.download('doc-1', res as never);
+
+    expect(res.on).toHaveBeenCalledWith('close', expect.any(Function));
+    resHandlers.close();
+    expect(destroy).toHaveBeenCalled();
   });
 
   it('decide calls service.decide with the authenticated user id, param id, and dto', async () => {

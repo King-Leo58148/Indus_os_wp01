@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Readable } from 'stream';
 import {
@@ -106,6 +106,24 @@ describe('S3StorageService', () => {
       expect(result.stream).toBe(body);
       expect(result.mimeType).toBe('application/pdf');
       expect(result.sizeBytes).toBe(42);
+    });
+
+    it('maps a NoSuchKey error to NotFoundException', async () => {
+      const noSuchKey = new Error('The specified key does not exist.');
+      noSuchKey.name = 'NoSuchKey';
+      mockSend.mockRejectedValue(noSuchKey);
+
+      await expect(service.getDownloadStream('missing-key')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('rethrows a non-NoSuchKey error unchanged', async () => {
+      mockSend.mockRejectedValue(new Error('connection reset'));
+
+      await expect(service.getDownloadStream('some-key')).rejects.toThrow(
+        'connection reset',
+      );
     });
   });
 

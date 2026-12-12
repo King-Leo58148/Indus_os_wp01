@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LocalFileStorageService } from './local-file-storage.service';
 
@@ -92,8 +92,16 @@ describe('LocalFileStorageService', () => {
       expect(Buffer.concat(chunks).equals(buffer)).toBe(true);
     });
 
-    it('rejects for a key that was never uploaded', async () => {
-      await expect(service.getDownloadStream('nonexistent-key')).rejects.toThrow();
+    it('rejects with NotFoundException for a key that was never uploaded', async () => {
+      await expect(service.getDownloadStream('nonexistent-key')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('rejects with NotFoundException for a key that tries to escape the storage directory', async () => {
+      await expect(service.getDownloadStream('../outside.txt')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
@@ -109,6 +117,10 @@ describe('LocalFileStorageService', () => {
       await service.delete(key);
 
       expect(fs.existsSync(path.join(dir, key))).toBe(false);
+    });
+
+    it('rejects with NotFoundException for a key that tries to escape the storage directory', async () => {
+      await expect(service.delete('../outside.txt')).rejects.toThrow(NotFoundException);
     });
   });
 });

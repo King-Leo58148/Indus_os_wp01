@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import * as path from 'path';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
@@ -87,9 +87,17 @@ export class S3StorageService implements IStorageService {
   }
 
   async getDownloadStream(key: string): Promise<DownloadedFile> {
-    const res = await this.getClient().send(
-      new GetObjectCommand({ Bucket: this.getBucket(), Key: key }),
-    );
+    let res;
+    try {
+      res = await this.getClient().send(
+        new GetObjectCommand({ Bucket: this.getBucket(), Key: key }),
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NoSuchKey') {
+        throw new NotFoundException('File not found');
+      }
+      throw err;
+    }
 
     return {
       stream: res.Body as NodeJS.ReadableStream,

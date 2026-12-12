@@ -131,6 +131,7 @@ describe('DocumentsService', () => {
       mockPrisma.document.findUnique.mockResolvedValue({
         id: 'doc-1',
         ownerUserId: 'user-1',
+        status: 'DRAFT',
         versions: [],
       });
       mockPrisma.document.update.mockResolvedValue({
@@ -167,6 +168,21 @@ describe('DocumentsService', () => {
 
       expect(mockPrisma.document.update).not.toHaveBeenCalled();
     });
+
+    it('throws ConflictException when the document is no longer DRAFT', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        ownerUserId: 'user-1',
+        status: 'APPROVED',
+        versions: [],
+      });
+
+      await expect(
+        service.update('user-1', 'doc-1', { title: 'New title' }),
+      ).rejects.toThrow(ConflictException);
+
+      expect(mockPrisma.document.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('addVersion', () => {
@@ -177,7 +193,11 @@ describe('DocumentsService', () => {
     };
 
     it('uploads the file via IStorageService and creates version 1 for a document with none', async () => {
-      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        ownerUserId: 'user-1',
+        status: 'DRAFT',
+      });
       mockPrisma.documentVersion.count.mockResolvedValue(0);
       mockStorage.upload.mockResolvedValue({
         key: 'k1',
@@ -209,7 +229,11 @@ describe('DocumentsService', () => {
     });
 
     it('increments versionNumber for a document that already has versions', async () => {
-      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        ownerUserId: 'user-1',
+        status: 'DRAFT',
+      });
       mockPrisma.documentVersion.count.mockResolvedValue(2);
       mockStorage.upload.mockResolvedValue({
         key: 'k3',
@@ -240,7 +264,11 @@ describe('DocumentsService', () => {
     });
 
     it('throws ConflictException when a racing insert violates the (documentId, versionNumber) unique constraint', async () => {
-      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        ownerUserId: 'user-1',
+        status: 'DRAFT',
+      });
       mockPrisma.documentVersion.count.mockResolvedValue(0);
       mockStorage.upload.mockResolvedValue({
         key: 'k1',
@@ -253,6 +281,19 @@ describe('DocumentsService', () => {
       await expect(service.addVersion('user-1', 'doc-1', file)).rejects.toThrow(
         ConflictException,
       );
+    });
+
+    it('throws ConflictException when the document is no longer DRAFT', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        ownerUserId: 'user-1',
+        status: 'APPROVED',
+      });
+
+      await expect(service.addVersion('user-1', 'doc-1', file)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(mockStorage.upload).not.toHaveBeenCalled();
     });
   });
 

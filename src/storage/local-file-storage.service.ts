@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DownloadedFile,
@@ -59,9 +59,26 @@ export class LocalFileStorageService implements IStorageService {
     };
   }
 
+  private resolveContainedPath(key: string): string {
+    const dir = path.resolve(this.getStorageDir());
+    const fullPath = path.resolve(dir, key);
+    if (fullPath !== dir && !fullPath.startsWith(dir + path.sep)) {
+      throw new NotFoundException('File not found');
+    }
+    return fullPath;
+  }
+
   async getDownloadStream(key: string): Promise<DownloadedFile> {
-    const fullPath = path.join(this.getStorageDir(), key);
-    const stats = fs.statSync(fullPath);
+    const fullPath = this.resolveContainedPath(key);
+    let stats: fs.Stats;
+    try {
+      stats = fs.statSync(fullPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundException('File not found');
+      }
+      throw err;
+    }
 
     return {
       stream: fs.createReadStream(fullPath),
@@ -71,6 +88,14 @@ export class LocalFileStorageService implements IStorageService {
   }
 
   async delete(key: string): Promise<void> {
-    fs.unlinkSync(path.join(this.getStorageDir(), key));
+    const fullPath = this.resolveContainedPath(key);
+    try {
+      fs.unlinkSync(fullPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundException('File not found');
+      }
+      throw err;
+    }
   }
 }
