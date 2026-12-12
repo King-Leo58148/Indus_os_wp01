@@ -1,0 +1,19 @@
+$kind: "http-request"
+name: "Create Document"
+order: 1000
+url: "{{baseUrl}}/documents"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Example Policy Document",
+      "description": "Sample document created from Postman"
+    }
+scripts:
+  - type: "afterResponse"
+    code: "const res = pm.response.json();\nif (res.id) { pm.collectionVariables.set('documentId', res.id); }"
+    language: "text/javascript"

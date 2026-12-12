@@ -1,0 +1,15 @@
+$kind: "http-request"
+name: "List Documents"
+order: 2000
+url: "{{baseUrl}}/documents?page=1&pageSize=20"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+queryParams:
+  - key: "page"
+    value: "1"
+  - key: "pageSize"
+    value: "20"
+  - key: "status"
+    value: "DRAFT"
+    disabled: true

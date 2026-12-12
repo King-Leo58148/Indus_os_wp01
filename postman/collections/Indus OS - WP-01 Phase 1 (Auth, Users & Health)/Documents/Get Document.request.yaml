@@ -1,0 +1,7 @@
+$kind: "http-request"
+name: "Get Document"
+order: 3000
+url: "{{baseUrl}}/documents/{{documentId}}"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"

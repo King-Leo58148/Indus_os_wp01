@@ -1,0 +1,14 @@
+$kind: "http-request"
+name: "Update Document"
+order: 4000
+url: "{{baseUrl}}/documents/{{documentId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Example Policy Document (revised)"
+    }

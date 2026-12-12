@@ -1,0 +1,15 @@
+$kind: "http-request"
+name: "Approve Document"
+order: 7000
+url: "{{baseUrl}}/documents/{{documentId}}/approvals"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "decision": "APPROVED",
+      "comment": "Looks good"
+    }

@@ -15,3 +15,5 @@ variables:
     value: ""
   - key: "notificationId"
     value: ""
+  - key: "documentId"
+    value: ""

@@ -67,6 +67,13 @@ All routes are prefixed `/api/v1`.
 | GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
 | PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
 | PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[] }`, muting a category suppresses future notifications in it |
+| POST | `/documents` | Requires `documents:create` — `{ title, description? }`, creates a `DRAFT` document owned by the caller |
+| GET | `/documents` | Requires `documents:view` — `?page&pageSize&status` (max `pageSize` 100), visible org-wide |
+| GET | `/documents/:id` | Requires `documents:view` |
+| PATCH | `/documents/:id` | Requires `documents:create` **and** caller must own the document (403 otherwise) — `{ title?, description? }` |
+| POST | `/documents/:id/versions` | Requires `documents:create` **and** ownership — multipart `file` upload (50 MiB hard cap; the configurable MIME allowlist/size limit from `STORAGE_*` env vars is enforced underneath) |
+| GET | `/documents/:id/download` | Requires `documents:view` — streams the latest uploaded version; 404 if none has been uploaded |
+| POST | `/documents/:id/approvals` | Requires `documents:approve` — `{ decision: "APPROVED"|"REJECTED", comment? }`; only valid while the document is `DRAFT` (409 otherwise); `APPROVED` emits `document.approved` on the event bus, both decisions write an audit record |
 
 > **Note:** A plain `EMPLOYEE` account cannot self-enroll MFA — `/auth/mfa/enroll` requires an `mfaChallengeToken`, which login only issues to privileged accounts or accounts that already have MFA enabled. This matches the WP-01 spec ("MFA for privileged accounts"), not a bug.
 
@@ -134,6 +141,14 @@ postman/
         List My Notifications.request.yaml
         Mark Notification Read.request.yaml
         Update Notification Preferences.request.yaml
+      Documents/
+        Create Document.request.yaml
+        List Documents.request.yaml
+        Get Document.request.yaml
+        Update Document.request.yaml
+        Upload Document Version.request.yaml
+        Download Document Version.request.yaml
+        Approve Document.request.yaml
   globals/
     workspace.globals.yaml
 ```
@@ -161,6 +176,7 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `sessionId` | Auto-captured from `Login` response |
 | `userId` | Set manually when needed (e.g. for `PATCH /users/:id/status`) |
 | `notificationId` | Auto-captured from the first item in `List My Notifications`' response |
+| `documentId` | Auto-captured from `Create Document`'s response |
 
 Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you don't need to copy tokens between requests by hand; just run them in order.
 
@@ -178,6 +194,12 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 10. **List My Notifications** — captures `notificationId` from the first item (the admin's own direct `publish()` calls and any event-driven notifications both land here).
 11. **Mark Notification Read** — uses `{{notificationId}}`; re-running **List My Notifications** afterward shows it with `isRead: true`.
 12. **Update Notification Preferences** — mutes `ANNOUNCEMENT` by default; trigger a domain event or `publish()` call in that category afterward to confirm no new row is created.
+13. **Create Document** — captures `documentId` from the response.
+14. **List Documents** / **Get Document** — sanity check the new document is visible (`documents:view` is enough; no ownership check on reads).
+15. **Update Document** — succeeds for the owner; try it as a different user to see the 403.
+16. **Upload Document Version** — point the request's `file` field at a real local file matching `STORAGE_ALLOWED_MIME_TYPES`/`STORAGE_MAX_FILE_SIZE_MB` first (the saved request ships with a placeholder `src` path).
+17. **Download Document Version** — streams the bytes just uploaded back; run it before any version exists to see the 404.
+18. **Approve Document** — `documents:approve` only; re-running it on the same document after a decision returns 409 (no re-review in this phase).
 
 ### 6.5 Generating a TOTP code for MFA steps
 
