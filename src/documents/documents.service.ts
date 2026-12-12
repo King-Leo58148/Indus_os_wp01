@@ -1,9 +1,13 @@
 import {
+  ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { DocumentStatus, Prisma } from '@prisma/client';
+import { IStorageService } from '../contracts/interfaces';
+import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateDocumentDto,
@@ -42,7 +46,11 @@ interface DocumentWithVersions {
 
 @Injectable()
 export class DocumentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(CONTRACTS_TOKENS.STORAGE_SERVICE)
+    private readonly storage: IStorageService,
+  ) {}
 
   private toView(
     document: DocumentWithVersions,
@@ -142,5 +150,73 @@ export class DocumentsService {
       data: { title: dto.title, description: dto.description },
     });
     return this.toView(updated, document.versions);
+  }
+
+  async addVersion(
+    userId: string,
+    documentId: string,
+    file: { buffer: Buffer; originalFilename: string; mimeType: string },
+  ): Promise<DocumentVersionSummary> {
+    const document = await this.prisma.document.findUnique({
+      where: { id: documentId },
+    });
+    if (!document) {
+      throw new NotFoundException('Document not found');
+    }
+    if (document.ownerUserId !== userId) {
+      throw new ForbiddenException('Only the document owner may add a version');
+    }
+
+    const nextVersionNumber =
+      (await this.prisma.documentVersion.count({ where: { documentId } })) + 1;
+
+    const stored = await this.storage.upload({
+      buffer: file.buffer,
+      originalFilename: file.originalFilename,
+      mimeType: file.mimeType,
+      uploaderId: userId,
+    });
+
+    try {
+      return await this.prisma.documentVersion.create({
+        data: {
+          documentId,
+          versionNumber: nextVersionNumber,
+          storageKey: stored.key,
+          originalFilename: file.originalFilename,
+          mimeType: file.mimeType,
+          sizeBytes: stored.sizeBytes,
+          uploadedByUserId: userId,
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('Concurrent upload detected — retry');
+      }
+      throw err;
+    }
+  }
+
+  async getDownloadStream(documentId: string): Promise<{
+    stream: NodeJS.ReadableStream;
+    mimeType: string;
+    sizeBytes: number;
+    originalFilename: string;
+  }> {
+    const version = await this.prisma.documentVersion.findFirst({
+      where: { documentId },
+      orderBy: { versionNumber: 'desc' },
+    });
+    if (!version) {
+      throw new NotFoundException('No uploaded file for this document');
+    }
+
+    const { stream } = await this.storage.getDownloadStream(version.storageKey);
+    return {
+      stream,
+      mimeType: version.mimeType,
+      sizeBytes: version.sizeBytes,
+      originalFilename: version.originalFilename,
+    };
   }
 }

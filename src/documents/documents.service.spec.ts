@@ -1,5 +1,13 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DocumentsService } from './documents.service';
+
+function uniqueConstraintError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: '5.22.0',
+  });
+}
 
 describe('DocumentsService', () => {
   const mockPrisma = {
@@ -10,12 +18,22 @@ describe('DocumentsService', () => {
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    documentVersion: {
+      count: jest.fn(),
+      create: jest.fn(),
+      findFirst: jest.fn(),
+    },
+  };
+  const mockStorage = {
+    upload: jest.fn(),
+    getDownloadStream: jest.fn(),
+    delete: jest.fn(),
   };
   let service: DocumentsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new DocumentsService(mockPrisma as never);
+    service = new DocumentsService(mockPrisma as never, mockStorage as never);
   });
 
   describe('create', () => {
@@ -136,6 +154,123 @@ describe('DocumentsService', () => {
       ).rejects.toThrow(ForbiddenException);
 
       expect(mockPrisma.document.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('addVersion', () => {
+    const file = {
+      buffer: Buffer.from('bytes'),
+      originalFilename: 'a.pdf',
+      mimeType: 'application/pdf',
+    };
+
+    it('uploads the file via IStorageService and creates version 1 for a document with none', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.documentVersion.count.mockResolvedValue(0);
+      mockStorage.upload.mockResolvedValue({
+        key: 'k1',
+        originalFilename: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+      });
+      mockPrisma.documentVersion.create.mockResolvedValue({
+        versionNumber: 1,
+        originalFilename: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+        createdAt: new Date(),
+      });
+
+      await service.addVersion('user-1', 'doc-1', file);
+
+      expect(mockStorage.upload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          buffer: file.buffer,
+          originalFilename: file.originalFilename,
+          mimeType: file.mimeType,
+          uploaderId: 'user-1',
+        }),
+      );
+      const createArgs = mockPrisma.documentVersion.create.mock.calls[0][0];
+      expect(createArgs.data.versionNumber).toBe(1);
+      expect(createArgs.data.storageKey).toBe('k1');
+    });
+
+    it('increments versionNumber for a document that already has versions', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.documentVersion.count.mockResolvedValue(2);
+      mockStorage.upload.mockResolvedValue({
+        key: 'k3',
+        originalFilename: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+      });
+      mockPrisma.documentVersion.create.mockResolvedValue({
+        versionNumber: 3,
+        originalFilename: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+        createdAt: new Date(),
+      });
+
+      await service.addVersion('user-1', 'doc-1', file);
+
+      expect(mockPrisma.documentVersion.create.mock.calls[0][0].data.versionNumber).toBe(3);
+    });
+
+    it('throws ForbiddenException when the caller does not own the document', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'someone-else' });
+
+      await expect(service.addVersion('user-1', 'doc-1', file)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(mockStorage.upload).not.toHaveBeenCalled();
+    });
+
+    it('throws ConflictException when a racing insert violates the (documentId, versionNumber) unique constraint', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', ownerUserId: 'user-1' });
+      mockPrisma.documentVersion.count.mockResolvedValue(0);
+      mockStorage.upload.mockResolvedValue({
+        key: 'k1',
+        originalFilename: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+      });
+      mockPrisma.documentVersion.create.mockRejectedValue(uniqueConstraintError());
+
+      await expect(service.addVersion('user-1', 'doc-1', file)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+  });
+
+  describe('getDownloadStream', () => {
+    it("returns a stream using the latest version's stored key, mimeType, and sizeBytes", async () => {
+      mockPrisma.documentVersion.findFirst.mockResolvedValue({
+        storageKey: 'k1',
+        mimeType: 'application/pdf',
+        sizeBytes: 10,
+        originalFilename: 'a.pdf',
+      });
+      const aStream = {} as NodeJS.ReadableStream;
+      mockStorage.getDownloadStream.mockResolvedValue({
+        stream: aStream,
+        mimeType: 'ignored',
+        sizeBytes: 999,
+      });
+
+      const result = await service.getDownloadStream('doc-1');
+
+      expect(result.stream).toBe(aStream);
+      expect(result.mimeType).toBe('application/pdf');
+      expect(result.sizeBytes).toBe(10);
+      expect(result.originalFilename).toBe('a.pdf');
+    });
+
+    it('throws NotFoundException when the document has no uploaded version', async () => {
+      mockPrisma.documentVersion.findFirst.mockResolvedValue(null);
+
+      await expect(service.getDownloadStream('doc-1')).rejects.toThrow(NotFoundException);
     });
   });
 });
