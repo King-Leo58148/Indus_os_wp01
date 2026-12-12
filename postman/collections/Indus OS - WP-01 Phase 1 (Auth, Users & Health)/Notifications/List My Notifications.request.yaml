@@ -15,5 +15,17 @@ queryParams:
     disabled: true
 scripts:
   - type: "afterResponse"
-    code: "const res = pm.response.json();\nif (res.items && res.items.length > 0) { pm.collectionVariables.set('notificationId', res.items[0].id); }"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns a paginated envelope matching the requested page/pageSize', () => {
+        pm.expect(res.items).to.be.an('array');
+        pm.expect(res.total).to.be.a('number');
+        pm.expect(res.page).to.eql(1);
+        pm.expect(res.pageSize).to.eql(20);
+      });
+
+      if (res.items && res.items.length > 0) { pm.collectionVariables.set('notificationId', res.items[0].id); }
     language: "text/javascript"

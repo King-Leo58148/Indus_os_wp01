@@ -12,3 +12,17 @@ body:
     - key: "file"
       type: "file"
       src: "./sample.pdf"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates a version with filename, mime type and size recorded', () => {
+        pm.expect(res.versionNumber).to.be.a('number');
+        pm.expect(res.originalFilename).to.be.a('string');
+        pm.expect(res.mimeType).to.be.a('string');
+        pm.expect(res.sizeBytes).to.be.a('number');
+      });
+    language: "text/javascript"

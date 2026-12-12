@@ -5,3 +5,17 @@ url: "{{baseUrl}}/documents/{{documentId}}"
 method: "GET"
 headers:
   Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns the document matching the requested id', () => {
+        pm.expect(res.id).to.eql(pm.collectionVariables.get('documentId'));
+        pm.expect(res).to.have.property('title');
+        pm.expect(res).to.have.property('status');
+        pm.expect(res).to.have.property('latestVersion');
+      });
+    language: "text/javascript"

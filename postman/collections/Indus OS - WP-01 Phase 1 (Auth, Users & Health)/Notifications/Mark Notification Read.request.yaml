@@ -5,3 +5,12 @@ url: "{{baseUrl}}/notifications/{{notificationId}}/read"
 method: "PATCH"
 headers:
   Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('confirms the notification was marked read', () => {
+        pm.expect(pm.response.json().success).to.eql(true);
+      });
+    language: "text/javascript"
