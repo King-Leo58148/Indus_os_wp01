@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { DocumentStatus } from '@prisma/client';
+import { ApprovalDecision, DocumentStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsEnum,
@@ -49,4 +49,13 @@ export class ListDocumentsQueryDto {
   @IsOptional()
   @IsEnum(DocumentStatus)
   status?: DocumentStatus;
+}
+
+export class DecideApprovalDto {
+  @IsEnum(ApprovalDecision)
+  decision: ApprovalDecision;
+
+  @IsOptional()
+  @IsString()
+  comment?: string;
 }

@@ -9,6 +9,7 @@ describe('DocumentsController', () => {
     update: jest.fn(),
     addVersion: jest.fn(),
     getDownloadStream: jest.fn(),
+    decide: jest.fn(),
   };
   let controller: DocumentsController;
 
@@ -99,5 +100,14 @@ describe('DocumentsController', () => {
       }),
     );
     expect(pipe).toHaveBeenCalledWith(res);
+  });
+
+  it('decide calls service.decide with the authenticated user id, param id, and dto', async () => {
+    mockDocumentsService.decide.mockResolvedValue({ id: 'approval-1' });
+    const dto = { decision: 'APPROVED' };
+
+    await controller.decide(reqWithUser('approver-1'), 'doc-1', dto as never);
+
+    expect(mockDocumentsService.decide).toHaveBeenCalledWith('approver-1', 'doc-1', dto);
   });
 });

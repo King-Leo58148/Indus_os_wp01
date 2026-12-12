@@ -23,17 +23,29 @@ describe('DocumentsService', () => {
       create: jest.fn(),
       findFirst: jest.fn(),
     },
+    $transaction: jest.fn(),
   };
   const mockStorage = {
     upload: jest.fn(),
     getDownloadStream: jest.fn(),
     delete: jest.fn(),
   };
+  const mockEventBus = {
+    emit: jest.fn(),
+  };
+  const mockAuditWriter = {
+    write: jest.fn(),
+  };
   let service: DocumentsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new DocumentsService(mockPrisma as never, mockStorage as never);
+    service = new DocumentsService(
+      mockPrisma as never,
+      mockStorage as never,
+      mockEventBus as never,
+      mockAuditWriter as never,
+    );
   });
 
   describe('create', () => {
@@ -271,6 +283,74 @@ describe('DocumentsService', () => {
       mockPrisma.documentVersion.findFirst.mockResolvedValue(null);
 
       await expect(service.getDownloadStream('doc-1')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('decide', () => {
+    function mockTransaction(updateCount: number, approval: unknown) {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => {
+        const tx = {
+          document: { updateMany: jest.fn().mockResolvedValue({ count: updateCount }) },
+          documentApproval: { create: jest.fn().mockResolvedValue(approval) },
+        };
+        return callback(tx);
+      });
+    }
+
+    it('on APPROVED: updates status, creates the approval row, emits document.approved, and writes an audit record', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', title: 't', status: 'DRAFT' });
+      const approval = { id: 'approval-1', decision: 'APPROVED', comment: null, createdAt: new Date() };
+      mockTransaction(1, approval);
+
+      await service.decide('approver-1', 'doc-1', { decision: 'APPROVED' as never });
+
+      expect(mockEventBus.emit).toHaveBeenCalledTimes(1);
+      const emitted = mockEventBus.emit.mock.calls[0][0];
+      expect(emitted.eventName).toBe('document.approved');
+      expect(emitted.recordId).toBe('doc-1');
+      expect(emitted.actorId).toBe('approver-1');
+
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionType: 'DOCUMENT_APPROVED',
+          affectedEntity: 'documents',
+          affectedRecordId: 'doc-1',
+          result: 'SUCCESS',
+        }),
+      );
+    });
+
+    it('on REJECTED: updates status and writes an audit record but does not emit an event', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', title: 't', status: 'DRAFT' });
+      const approval = { id: 'approval-1', decision: 'REJECTED', comment: null, createdAt: new Date() };
+      mockTransaction(1, approval);
+
+      await service.decide('approver-1', 'doc-1', { decision: 'REJECTED' as never });
+
+      expect(mockEventBus.emit).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({ actionType: 'DOCUMENT_REJECTED' }),
+      );
+    });
+
+    it('throws ConflictException when the document is not in DRAFT status', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', title: 't', status: 'APPROVED' });
+      mockTransaction(0, {});
+
+      await expect(
+        service.decide('approver-1', 'doc-1', { decision: 'APPROVED' as never }),
+      ).rejects.toThrow(ConflictException);
+
+      expect(mockEventBus.emit).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when the document does not exist', async () => {
+      mockPrisma.document.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.decide('approver-1', 'doc-1', { decision: 'APPROVED' as never }),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

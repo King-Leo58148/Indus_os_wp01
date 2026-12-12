@@ -5,12 +5,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DocumentStatus, Prisma } from '@prisma/client';
-import { IStorageService } from '../contracts/interfaces';
+import { ApprovalDecision, DocumentStatus, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { IAuditWriter, IEventBus, IStorageService } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateDocumentDto,
+  DecideApprovalDto,
   ListDocumentsQueryDto,
   UpdateDocumentDto,
 } from './dto/documents.dto';
@@ -50,6 +52,10 @@ export class DocumentsService {
     private readonly prisma: PrismaService,
     @Inject(CONTRACTS_TOKENS.STORAGE_SERVICE)
     private readonly storage: IStorageService,
+    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
+    private readonly eventBus: IEventBus,
+    @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
+    private readonly auditWriter: IAuditWriter,
   ) {}
 
   private toView(
@@ -218,5 +224,65 @@ export class DocumentsService {
       sizeBytes: version.sizeBytes,
       originalFilename: version.originalFilename,
     };
+  }
+
+  async decide(
+    approverUserId: string,
+    documentId: string,
+    dto: DecideApprovalDto,
+  ) {
+    const document = await this.prisma.document.findUnique({
+      where: { id: documentId },
+    });
+    if (!document) {
+      throw new NotFoundException('Document not found');
+    }
+
+    const correlationId = randomUUID();
+    const approval = await this.prisma.$transaction(async (tx) => {
+      const updateResult = await tx.document.updateMany({
+        where: { id: documentId, status: DocumentStatus.DRAFT },
+        data: { status: dto.decision },
+      });
+      if (updateResult.count === 0) {
+        throw new ConflictException('Document has already been decided');
+      }
+      return tx.documentApproval.create({
+        data: {
+          documentId,
+          approverUserId,
+          decision: dto.decision,
+          comment: dto.comment ?? null,
+          correlationId,
+        },
+      });
+    });
+
+    if (dto.decision === ApprovalDecision.APPROVED) {
+      await this.eventBus.emit({
+        eventName: 'document.approved',
+        recordId: documentId,
+        actorId: approverUserId,
+        timestamp: new Date().toISOString(),
+        correlationId,
+        idempotencyKey: approval.id,
+        payload: { documentId, title: document.title },
+      });
+    }
+
+    await this.auditWriter.write({
+      actorId: approverUserId,
+      actionType:
+        dto.decision === ApprovalDecision.APPROVED
+          ? 'DOCUMENT_APPROVED'
+          : 'DOCUMENT_REJECTED',
+      affectedEntity: 'documents',
+      affectedRecordId: documentId,
+      newValue: { status: dto.decision, comment: dto.comment ?? null },
+      result: 'SUCCESS',
+      correlationId,
+    });
+
+    return approval;
   }
 }

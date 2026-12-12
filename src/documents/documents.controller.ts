@@ -20,6 +20,7 @@ import { RequirePermissions } from '../rbac/decorators';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
   CreateDocumentDto,
+  DecideApprovalDto,
   ListDocumentsQueryDto,
   UpdateDocumentDto,
 } from './dto/documents.dto';
@@ -88,5 +89,15 @@ export class DocumentsController {
       'Content-Length': String(file.sizeBytes),
     });
     file.stream.pipe(res);
+  }
+
+  @Post(':id/approvals')
+  @RequirePermissions('documents:approve')
+  decide(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DecideApprovalDto,
+  ) {
+    return this.documentsService.decide(req.user.userId, id, dto);
   }
 }
