@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { DocumentsModule } from './documents/documents.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     NotificationsModule,
     StorageModule,
+    DocumentsModule,
   ],
   controllers: [HealthController],
   providers: [
