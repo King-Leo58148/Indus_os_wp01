@@ -13,6 +13,7 @@ import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -36,6 +37,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     UsersModule,
     NotificationsModule,
+    StorageModule,
   ],
   controllers: [HealthController],
   providers: [
