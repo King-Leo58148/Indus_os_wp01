@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "Create Discussion"
+order: 4000
+url: "{{baseUrl}}/communication/discussions"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Best practices for code review"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the discussion with the given title', () => {
+        pm.expect(res.title).to.eql('Best practices for code review');
+      });
+
+      if (res.id) { pm.collectionVariables.set('discussionId', res.id); }
+    language: "text/javascript"

@@ -1,0 +1,41 @@
+$kind: "http-request"
+name: "List Audit Events"
+order: 1000
+url: "{{baseUrl}}/audit?page=1&pageSize=20"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+queryParams:
+  - key: "page"
+    value: "1"
+  - key: "pageSize"
+    value: "20"
+  - key: "actorId"
+    value: "{{userId}}"
+    disabled: true
+  - key: "affectedEntity"
+    value: "documents"
+    disabled: true
+  - key: "actionType"
+    value: "DOCUMENT_APPROVED"
+    disabled: true
+  - key: "from"
+    value: "2026-01-01T00:00:00.000Z"
+    disabled: true
+  - key: "to"
+    value: "2026-12-31T23:59:59.000Z"
+    disabled: true
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns a paginated envelope matching the requested page/pageSize', () => {
+        pm.expect(res.items).to.be.an('array');
+        pm.expect(res.total).to.be.a('number');
+        pm.expect(res.page).to.eql(1);
+        pm.expect(res.pageSize).to.eql(20);
+      });
+    language: "text/javascript"

@@ -5,3 +5,7 @@ dist/
 coverage/
 *.log
 storage-local/
+
+# AI/Claude working notes and handoffs: local only, never committed
+CLAUDE.md
+/handoffs/

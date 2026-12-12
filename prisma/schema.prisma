@@ -27,6 +27,25 @@ enum MfaType {
   TOTP
 }
 
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+enum BackgroundJobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum ActionItemStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+}
+
 enum NotificationCategory {
   TASK_ASSIGNED
   DEADLINE_REMINDER
@@ -259,4 +278,136 @@ model Notification {
 
   @@index([recipientUserId, isRead])
   @@map("notifications")
+}
+
+model SystemSetting {
+  key             String    @id
+  value           Json
+  updatedByUserId String?   @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model IntegrationConnection {
+  id             String            @id @default(uuid()) @db.Uuid
+  provider       String            @unique
+  status         IntegrationStatus @default(DISCONNECTED)
+  lastSyncedAt   DateTime?         @map("last_synced_at")
+  lastError      String?           @map("last_error")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  @@map("integration_connections")
+}
+
+model BackgroundJob {
+  id           String              @id @default(uuid()) @db.Uuid
+  jobType      String              @map("job_type")
+  status       BackgroundJobStatus @default(PENDING)
+  startedAt    DateTime?           @map("started_at")
+  finishedAt   DateTime?           @map("finished_at")
+  errorMessage String?             @map("error_message")
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  @@index([status])
+  @@index([jobType])
+  @@map("background_jobs")
+}
+
+model Announcement {
+  id              String    @id @default(uuid()) @db.Uuid
+  title           String
+  body            String
+  authorUserId    String    @map("author_user_id") @db.Uuid
+  targetDivision  String?   @map("target_division")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  acknowledgments AnnouncementAcknowledgment[]
+
+  @@index([authorUserId])
+  @@map("announcements")
+}
+
+model AnnouncementAcknowledgment {
+  id             String       @id @default(uuid()) @db.Uuid
+  announcementId String       @map("announcement_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  acknowledgedAt DateTime     @default(now()) @map("acknowledged_at")
+
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, userId])
+  @@map("announcement_acknowledgments")
+}
+
+model Discussion {
+  id            String    @id @default(uuid()) @db.Uuid
+  title         String
+  createdByUserId String  @map("created_by_user_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  comments      Comment[]
+
+  @@map("discussions")
+}
+
+model Comment {
+  id           String     @id @default(uuid()) @db.Uuid
+  discussionId String     @map("discussion_id") @db.Uuid
+  authorUserId String     @map("author_user_id") @db.Uuid
+  body         String
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  discussion   Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@index([discussionId])
+  @@map("comments")
+}
+
+model Meeting {
+  id              String              @id @default(uuid()) @db.Uuid
+  title           String
+  agenda          String?
+  notes           String?
+  decisions       String?
+  scheduledAt     DateTime            @map("scheduled_at")
+  createdByUserId String              @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  participants    MeetingParticipant[]
+  actionItems     ActionItem[]
+
+  @@map("meetings")
+}
+
+model MeetingParticipant {
+  meetingId String  @map("meeting_id") @db.Uuid
+  userId    String  @map("user_id") @db.Uuid
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@id([meetingId, userId])
+  @@map("meeting_participants")
+}
+
+model ActionItem {
+  id             String           @id @default(uuid()) @db.Uuid
+  meetingId      String           @map("meeting_id") @db.Uuid
+  description    String
+  assigneeUserId String?          @map("assignee_user_id") @db.Uuid
+  dueDate        DateTime?        @map("due_date")
+  status         ActionItemStatus @default(OPEN)
+  linkedTaskId   String?          @map("linked_task_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  meeting        Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([assigneeUserId])
+  @@map("action_items")
 }

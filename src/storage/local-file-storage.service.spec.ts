@@ -123,4 +123,23 @@ describe('LocalFileStorageService', () => {
       await expect(service.delete('../outside.txt')).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('healthCheck', () => {
+    it('reports ok when the storage directory is writable', async () => {
+      const result = await service.healthCheck();
+      expect(result.ok).toBe(true);
+      expect(result.detail).toContain(path.resolve(dir));
+    });
+
+    it('reports not ok when the storage directory cannot be created', async () => {
+      const brokenDir = path.join(dir, 'a.txt', 'nested');
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'not a directory');
+      const broken = new LocalFileStorageService(makeConfig(brokenDir));
+
+      const result = await broken.healthCheck();
+
+      expect(result.ok).toBe(false);
+      expect(result.detail).toBeDefined();
+    });
+  });
 });

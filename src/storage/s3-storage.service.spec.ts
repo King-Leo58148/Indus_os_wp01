@@ -4,6 +4,7 @@ import { Readable } from 'stream';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -21,6 +22,7 @@ jest.mock('@aws-sdk/client-s3', () => {
     PutObjectCommand: class extends FakeCommand {},
     GetObjectCommand: class extends FakeCommand {},
     DeleteObjectCommand: class extends FakeCommand {},
+    HeadBucketCommand: class extends FakeCommand {},
   };
 });
 
@@ -136,6 +138,28 @@ describe('S3StorageService', () => {
       const sentCommand = mockSend.mock.calls[0][0];
       expect(sentCommand).toBeInstanceOf(DeleteObjectCommand);
       expect(sentCommand.input.Key).toBe('some-key');
+    });
+  });
+
+  describe('healthCheck', () => {
+    it('reports ok when HeadBucketCommand succeeds', async () => {
+      mockSend.mockResolvedValue({});
+
+      const result = await service.healthCheck();
+
+      const sentCommand = mockSend.mock.calls[0][0];
+      expect(sentCommand).toBeInstanceOf(HeadBucketCommand);
+      expect(sentCommand.input.Bucket).toBe('indus-os-bucket');
+      expect(result.ok).toBe(true);
+    });
+
+    it('reports not ok when HeadBucketCommand fails', async () => {
+      mockSend.mockRejectedValue(new Error('bucket unreachable'));
+
+      const result = await service.healthCheck();
+
+      expect(result.ok).toBe(false);
+      expect(result.detail).toBe('bucket unreachable');
     });
   });
 });
