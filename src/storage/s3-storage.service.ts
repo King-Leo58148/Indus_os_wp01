@@ -5,12 +5,14 @@ import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import {
   DownloadedFile,
   IStorageService,
+  StorageHealth,
   StoredFileMetadata,
   UploadFileInput,
 } from '../contracts/interfaces';
@@ -110,5 +112,16 @@ export class S3StorageService implements IStorageService {
     await this.getClient().send(
       new DeleteObjectCommand({ Bucket: this.getBucket(), Key: key }),
     );
+  }
+
+  async healthCheck(): Promise<StorageHealth> {
+    try {
+      await this.getClient().send(
+        new HeadBucketCommand({ Bucket: this.getBucket() }),
+      );
+      return { ok: true, detail: `s3:${this.getBucket()}` };
+    } catch (err) {
+      return { ok: false, detail: (err as Error).message };
+    }
   }
 }

@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   DownloadedFile,
   IStorageService,
+  StorageHealth,
   StoredFileMetadata,
   UploadFileInput,
 } from '../contracts/interfaces';
@@ -96,6 +97,17 @@ export class LocalFileStorageService implements IStorageService {
         throw new NotFoundException('File not found');
       }
       throw err;
+    }
+  }
+
+  async healthCheck(): Promise<StorageHealth> {
+    const storageDir = this.getStorageDir();
+    try {
+      fs.mkdirSync(storageDir, { recursive: true });
+      fs.accessSync(storageDir, fs.constants.W_OK);
+      return { ok: true, detail: `local:${path.resolve(storageDir)}` };
+    } catch (err) {
+      return { ok: false, detail: (err as Error).message };
     }
   }
 }

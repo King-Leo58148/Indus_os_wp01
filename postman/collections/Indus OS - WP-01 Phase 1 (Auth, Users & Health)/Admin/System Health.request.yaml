@@ -1,0 +1,21 @@
+$kind: "http-request"
+name: "System Health"
+order: 4000
+url: "{{baseUrl}}/admin/health"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('reports database, storage, and background job status', () => {
+        pm.expect(res.status).to.be.oneOf(['ok', 'degraded']);
+        pm.expect(res.database).to.have.property('ok');
+        pm.expect(res.storage).to.have.property('ok');
+        pm.expect(res.backgroundJobs).to.have.property('counts');
+      });
+    language: "text/javascript"

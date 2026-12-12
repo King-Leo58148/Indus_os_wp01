@@ -1,0 +1,16 @@
+$kind: "http-request"
+name: "Acknowledge Announcement"
+order: 3000
+url: "{{baseUrl}}/communication/announcements/{{announcementId}}/acknowledge"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('confirms the announcement was acknowledged', () => {
+        pm.expect(pm.response.json().acknowledged).to.eql(true);
+      });
+    language: "text/javascript"

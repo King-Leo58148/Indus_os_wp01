@@ -1,0 +1,30 @@
+$kind: "http-request"
+name: "Create Meeting"
+order: 8000
+url: "{{baseUrl}}/communication/meetings"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "title": "Sprint Review",
+      "agenda": "Demo completed work, plan next sprint",
+      "scheduledAt": "2026-12-20T15:00:00.000Z"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the meeting with the given title/agenda', () => {
+        pm.expect(res.title).to.eql('Sprint Review');
+        pm.expect(res.agenda).to.eql('Demo completed work, plan next sprint');
+      });
+
+      if (res.id) { pm.collectionVariables.set('meetingId', res.id); }
+    language: "text/javascript"

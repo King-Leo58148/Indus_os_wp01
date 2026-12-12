@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Update Action Item"
+order: 12000
+url: "{{baseUrl}}/communication/meetings/action-items/{{actionItemId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "status": "DONE"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('updates the action item status', () => {
+        pm.expect(pm.response.json().status).to.eql('DONE');
+      });
+    language: "text/javascript"

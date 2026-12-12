@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Update Role Permissions"
+order: 3000
+url: "{{baseUrl}}/admin/roles/{{roleId}}/permissions"
+method: "PUT"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "permissionCodes": ["documents:view", "documents:approve"]
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('replaces the permission set with exactly what was sent', () => {
+        pm.expect(res.permissions.sort()).to.eql(['documents:approve', 'documents:view']);
+      });
+    language: "text/javascript"

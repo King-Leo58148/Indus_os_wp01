@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "List Integrations"
+order: 5000
+url: "{{baseUrl}}/admin/integrations"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('never exposes a credentials field on any integration', () => {
+        pm.expect(res).to.be.an('array');
+        res.forEach((integration) => {
+          pm.expect(integration).to.not.have.property('credentials');
+          pm.expect(integration).to.not.have.property('accessToken');
+          pm.expect(integration).to.not.have.property('secret');
+        });
+      });
+    language: "text/javascript"
