@@ -411,3 +411,129 @@ model ActionItem {
   @@index([assigneeUserId])
   @@map("action_items")
 }
+
+// Developer 2: tasks foundations (PR 1.1).
+// User ids are plain columns, deliberately without foreign keys to users.
+
+enum ProjectStatus {
+  ACTIVE   @map("active")
+  ARCHIVED @map("archived")
+}
+
+enum ProjectMemberRole {
+  ADMIN  @map("admin")
+  MEMBER @map("member")
+  VIEWER @map("viewer")
+}
+
+enum StatusCategory {
+  NOT_STARTED @map("not_started")
+  ACTIVE      @map("active")
+  DONE        @map("done")
+  CLOSED      @map("closed")
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique @db.Citext
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  projects  Project[]
+  taskTypes TaskType[]
+  workflows Workflow[]
+
+  @@map("organizations")
+}
+
+model Project {
+  id          String        @id @default(uuid()) @db.Uuid
+  orgId       String        @map("org_id") @db.Uuid
+  name        String
+  key         String
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+  createdBy   String        @map("created_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+
+  organization Organization    @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  members      ProjectMember[]
+  taskLists    TaskList[]
+
+  @@unique([orgId, key])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId String            @map("project_id") @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  role      ProjectMemberRole @default(MEMBER)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model TaskList {
+  id        String    @id @default(uuid()) @db.Uuid
+  projectId String    @map("project_id") @db.Uuid
+  name      String
+  position  Int       @default(0)
+  createdAt DateTime  @default(now()) @map("created_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("task_lists")
+}
+
+model TaskType {
+  id    String @id @default(uuid()) @db.Uuid
+  orgId String @map("org_id") @db.Uuid
+  code  String
+  name  String
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  workflows    Workflow[]
+
+  @@unique([orgId, code])
+  @@map("task_types")
+}
+
+model Workflow {
+  id         String  @id @default(uuid()) @db.Uuid
+  orgId      String  @map("org_id") @db.Uuid
+  name       String
+  taskTypeId String? @map("task_type_id") @db.Uuid
+  isDefault  Boolean @default(false) @map("is_default")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  taskType     TaskType?    @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  statuses     Status[]
+
+  @@index([orgId])
+  @@map("workflows")
+}
+
+model Status {
+  id         String         @id @default(uuid()) @db.Uuid
+  workflowId String         @map("workflow_id") @db.Uuid
+  name       String
+  category   StatusCategory
+  position   Int            @default(0)
+  isInitial  Boolean        @default(false) @map("is_initial")
+  isApproval Boolean        @default(false) @map("is_approval")
+  isQa       Boolean        @default(false) @map("is_qa")
+  isReview   Boolean        @default(false) @map("is_review")
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowId, name])
+  @@map("statuses")
+}
