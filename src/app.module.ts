@@ -19,6 +19,7 @@ import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
 import { SearchModule } from './search/search.module';
 import { StorageModule } from './storage/storage.module';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -48,6 +49,7 @@ import { UsersModule } from './users/users.module';
     SearchModule,
     CommunicationModule,
     ProjectsModule,
+    TasksModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -31,51 +31,57 @@ export const ACCESS_ROLES = [
 ];
 
 export async function seedAccess(prisma: PrismaClient): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    for (const role of ACCESS_ROLES) {
-      await tx.role.upsert({
-        where: { name: role.name },
-        update: {},
-        create: { ...role, isSystem: true },
+  await prisma.$transaction(
+    async (tx) => {
+      // Two runs at once would race on the upserts, so the second waits.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tasks-access-seed'))`;
+
+      for (const role of ACCESS_ROLES) {
+        await tx.role.upsert({
+          where: { name: role.name },
+          update: {},
+          create: { ...role, isSystem: true },
+        });
+        // MFA for managers must hold even if the role already existed.
+        if (role.isPrivileged) {
+          await tx.role.updateMany({
+            where: { name: role.name, isPrivileged: false },
+            data: { isPrivileged: true },
+          });
+        }
+      }
+
+      const roles = await tx.role.findMany({
+        where: {
+          name: {
+            in: [ADMIN_ROLE, MEMBER_ROLE, ...ACCESS_ROLES.map((role) => role.name)],
+          },
+        },
       });
-      // MFA for managers must hold even if the role already existed.
-      if (role.isPrivileged) {
-        await tx.role.updateMany({
-          where: { name: role.name, isPrivileged: false },
-          data: { isPrivileged: true },
+      const roleIds = new Map(roles.map((role) => [role.name, role.id]));
+      for (const name of [ADMIN_ROLE, MEMBER_ROLE]) {
+        if (!roleIds.has(name)) {
+          throw new Error(`Role ${name} is missing. Run prisma/seed.ts first.`);
+        }
+      }
+
+      for (const [code, action, grantedTo] of PERMISSIONS) {
+        const permission = await tx.permission.upsert({
+          where: { code },
+          update: {},
+          create: { code, action, module: code.split('.')[0] },
+        });
+        await tx.rolePermission.createMany({
+          data: grantedTo.map((name) => ({
+            roleId: roleIds.get(name)!,
+            permissionId: permission.id,
+          })),
+          skipDuplicates: true,
         });
       }
-    }
-
-    const roles = await tx.role.findMany({
-      where: {
-        name: {
-          in: [ADMIN_ROLE, MEMBER_ROLE, ...ACCESS_ROLES.map((role) => role.name)],
-        },
-      },
-    });
-    const roleIds = new Map(roles.map((role) => [role.name, role.id]));
-    for (const name of [ADMIN_ROLE, MEMBER_ROLE]) {
-      if (!roleIds.has(name)) {
-        throw new Error(`Role ${name} is missing. Run prisma/seed.ts first.`);
-      }
-    }
-
-    for (const [code, action, grantedTo] of PERMISSIONS) {
-      const permission = await tx.permission.upsert({
-        where: { code },
-        update: {},
-        create: { code, action, module: code.split('.')[0] },
-      });
-      await tx.rolePermission.createMany({
-        data: grantedTo.map((name) => ({
-          roleId: roleIds.get(name)!,
-          permissionId: permission.id,
-        })),
-        skipDuplicates: true,
-      });
-    }
-  });
+    },
+    { timeout: 30_000 },
+  );
 }
 
 if (require.main === module) {

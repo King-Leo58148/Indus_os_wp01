@@ -1,0 +1,31 @@
+import { TasksController } from './tasks.controller';
+
+describe('TasksController', () => {
+  const service = { create: jest.fn(), findOne: jest.fn() };
+  const controller = new TasksController(service as never);
+  const user = { userId: 'user-1' };
+  const req = { user, ip: '127.0.0.1' } as never;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('create passes the user, body, key and address on', async () => {
+    const dto = { title: 'Task' } as never;
+
+    await controller.create(req, dto, 'key-1');
+
+    expect(service.create).toHaveBeenCalledWith(user, dto, {
+      idempotencyKey: 'key-1',
+      sourceIp: '127.0.0.1',
+    });
+  });
+
+  it('findOne asks for recent activity only when included', async () => {
+    await controller.findOne(req, 'task-1', {});
+    await controller.findOne(req, 'task-1', { include: 'recentActivity' });
+
+    expect(service.findOne.mock.calls).toEqual([
+      [user, 'task-1', false],
+      [user, 'task-1', true],
+    ]);
+  });
+});
