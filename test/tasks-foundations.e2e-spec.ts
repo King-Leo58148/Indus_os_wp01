@@ -96,6 +96,17 @@ describe('Tasks foundations (e2e)', () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  it('stores every timestamp in the new tables with a time zone', async () => {
+    const rows = await prisma.$queryRaw<Array<{ table_name: string; type: string }>>`
+      SELECT table_name::text, data_type::text AS type
+      FROM information_schema.columns
+      WHERE table_schema = current_schema() AND data_type LIKE 'timestamp%'
+    `;
+    const ours = rows.filter((row) => TABLES.includes(row.table_name));
+    expect(ours).toHaveLength(7);
+    expect(ours.filter((row) => row.type !== 'timestamp with time zone')).toEqual([]);
+  });
+
   it('has no foreign key from the new tables to users', async () => {
     const rows = await prisma.$queryRaw<Array<{ table_name: string; target: string }>>`
       SELECT c.conrelid::regclass::text AS table_name, c.confrelid::regclass::text AS target
