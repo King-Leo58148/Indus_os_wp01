@@ -1,0 +1,119 @@
+import { ForbiddenException } from '@nestjs/common';
+import { ProjectMemberRole } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from './project-access.service';
+import { PERMISSIONS, READ_ONLY_PERMISSIONS, VIEWER_ROLE } from './project-permissions';
+
+// Every role is wrongly given write grants here, to show what the service
+// refuses whatever the database holds.
+const grants = ['task.read', 'task.create', 'users:manage'].map((code) => ({
+  permission: { code },
+}));
+
+function setup(membership: ProjectMemberRole | null, projectExists = true) {
+  const prisma = {
+    project: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          projectExists ? { members: membership ? [{ role: membership }] : [] } : null,
+        ),
+    },
+    rolePermission: { findMany: jest.fn().mockResolvedValue(grants) },
+  };
+  return {
+    prisma,
+    service: new ProjectAccessService(prisma as unknown as PrismaService),
+  };
+}
+
+const user = (...roles: string[]) => ({ userId: 'user-1', roles });
+const rolesQueried = (prisma: ReturnType<typeof setup>['prisma']) =>
+  prisma.rolePermission.findMany.mock.calls[0][0].where.role.name.in;
+
+describe('ProjectAccessService', () => {
+  it('lets an admin act without membership', async () => {
+    const { service } = setup(null);
+
+    await expect(
+      service.assertCan(user('SUPER_ADMIN'), 'p1', 'task.delete'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a non-member, whatever their organization role', async () => {
+    const { service, prisma } = setup(null);
+
+    await expect(
+      service.assertCan(user('EMPLOYEE', 'MANAGER'), 'p1', 'task.read'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.rolePermission.findMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses everyone on a missing or deleted project, admins included', async () => {
+    const { service } = setup(ProjectMemberRole.ADMIN, false);
+
+    await expect(
+      service.assertCan(user('SUPER_ADMIN'), 'p1', 'task.read'),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('combines organization and project grants for a member', async () => {
+    const { service, prisma } = setup(ProjectMemberRole.MEMBER);
+
+    await expect(
+      service.assertCan(user('EMPLOYEE'), 'p1', 'task.create'),
+    ).resolves.toBeUndefined();
+    expect(rolesQueried(prisma)).toEqual(['EMPLOYEE', 'PROJECT_MEMBER']);
+  });
+
+  it('ignores grant-only roles found on the user', async () => {
+    const { service, prisma } = setup(ProjectMemberRole.MEMBER);
+
+    await service.resolve(user('PROJECT_ADMIN', 'EMPLOYEE'), 'p1');
+
+    expect(rolesQueried(prisma)).toEqual(['EMPLOYEE', 'PROJECT_MEMBER']);
+  });
+
+  it.each([
+    ['a project viewer', ProjectMemberRole.VIEWER, ['EMPLOYEE', 'MANAGER']],
+    ['an organization viewer added as member', ProjectMemberRole.MEMBER, ['VIEWER']],
+    ['an organization viewer added as admin', ProjectMemberRole.ADMIN, ['VIEWER']],
+    [
+      'a viewer who is also an employee',
+      ProjectMemberRole.MEMBER,
+      ['VIEWER', 'EMPLOYEE'],
+    ],
+  ])('keeps %s read-only', async (_name, membership, roles) => {
+    const { service, prisma } = setup(membership);
+
+    const access = await service.resolve(user(...roles), 'p1');
+
+    expect([...access.permissions]).toEqual(['task.read']);
+    expect(rolesQueried(prisma)).toEqual([VIEWER_ROLE]);
+    await expect(service.assertCan(user(...roles), 'p1', 'task.create')).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('never returns codes from outside the tasks module', async () => {
+    const { service } = setup(ProjectMemberRole.MEMBER);
+
+    const access = await service.resolve(user('EMPLOYEE'), 'p1');
+
+    expect(access.permissions.has('users:manage')).toBe(false);
+  });
+});
+
+describe('project permissions', () => {
+  it('gives the VIEWER role exactly the read permissions', () => {
+    const viewer = PERMISSIONS.filter(([, , roles]) =>
+      (roles as readonly string[]).includes(VIEWER_ROLE),
+    ).map(([code]) => code);
+
+    expect(viewer).toEqual([...READ_ONLY_PERMISSIONS]);
+  });
+
+  it('does not define criteria.unlock while question 2 is open', () => {
+    expect(PERMISSIONS.map(([code]) => code as string)).not.toContain('criteria.unlock');
+  });
+});

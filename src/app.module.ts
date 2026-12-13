@@ -12,6 +12,7 @@ import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProjectsModule } from './projects/projects.module';
 import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
@@ -46,6 +47,7 @@ import { UsersModule } from './users/users.module';
     AdminModule,
     SearchModule,
     CommunicationModule,
+    ProjectsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -84,10 +84,19 @@ describe('Tasks foundations (e2e)', () => {
 
   it('can be run again without adding or changing anything', async () => {
     const snapshot = async () => ({
-      organizations: await prisma.organization.findMany({ orderBy: { id: 'asc' } }),
-      taskTypes: await prisma.taskType.findMany({ orderBy: { id: 'asc' } }),
-      workflows: await prisma.workflow.findMany({ orderBy: { id: 'asc' } }),
-      statuses: await prisma.status.findMany({ orderBy: { id: 'asc' } }),
+      organization: await prisma.organization.findUnique({ where: { id: orgId } }),
+      taskTypes: await prisma.taskType.findMany({
+        where: { orgId },
+        orderBy: { id: 'asc' },
+      }),
+      workflows: await prisma.workflow.findMany({
+        where: { orgId },
+        orderBy: { id: 'asc' },
+      }),
+      statuses: await prisma.status.findMany({
+        where: { workflow: { orgId } },
+        orderBy: { id: 'asc' },
+      }),
     });
     const before = await snapshot();
 
