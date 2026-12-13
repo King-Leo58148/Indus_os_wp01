@@ -1,0 +1,329 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { ActivityEvent, Prisma, Status, Task, TaskPriority } from '@prisma/client';
+import { createHash, randomUUID } from 'crypto';
+import { IAuditWriter } from '../contracts/interfaces';
+import { CONTRACTS_TOKENS } from '../contracts/tokens';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { AuthenticatedUser } from '../rbac/auth-user.interface';
+import { CreateTaskDto, TaskActivityDto, TaskResponseDto } from './dto/tasks.dto';
+
+const CREATE_ENDPOINT = 'POST /tasks';
+const MAX_KEY_LENGTH = 100;
+const RECENT_ACTIVITY_LIMIT = 5;
+
+export interface CreateTaskOptions {
+  idempotencyKey?: string;
+  sourceIp?: string;
+}
+
+const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+
+function toResponse(task: Task & { status: Status }): TaskResponseDto {
+  return {
+    id: task.id,
+    projectId: task.projectId,
+    listId: task.listId,
+    parentTaskId: task.parentTaskId,
+    taskTypeId: task.taskTypeId,
+    title: task.title,
+    description: task.description,
+    status: {
+      id: task.status.id,
+      name: task.status.name,
+      category: task.status.category,
+    },
+    priority: task.priority,
+    assigneeId: task.assigneeId,
+    reviewerId: task.reviewerId,
+    createdBy: task.createdBy,
+    startDate: day(task.startDate),
+    dueDate: day(task.dueDate),
+    version: task.version,
+    createdAt: task.createdAt.toISOString(),
+    updatedAt: task.updatedAt.toISOString(),
+  };
+}
+
+function toActivity(event: ActivityEvent): TaskActivityDto {
+  return {
+    id: Number(event.id),
+    eventType: event.eventType,
+    actorId: event.actorId,
+    before: event.beforeJson,
+    after: event.afterJson,
+    metadata: event.metadata,
+    createdAt: event.createdAt.toISOString(),
+  };
+}
+
+// The same details give the same hash, whatever order the fields arrive in.
+function hashRequest(dto: CreateTaskDto): string {
+  const fields = Object.entries(dto)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+}
+
+@Injectable()
+export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: ProjectAccessService,
+    @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
+    private readonly auditWriter: IAuditWriter,
+  ) {}
+
+  async create(
+    user: AuthenticatedUser,
+    dto: CreateTaskDto,
+    { idempotencyKey, sourceIp }: CreateTaskOptions = {},
+  ): Promise<TaskResponseDto> {
+    if (
+      idempotencyKey !== undefined &&
+      (idempotencyKey.length === 0 || idempotencyKey.length > MAX_KEY_LENGTH)
+    ) {
+      throw new BadRequestException(
+        `Idempotency-Key must be 1 to ${MAX_KEY_LENGTH} characters`,
+      );
+    }
+
+    // Permission comes first, so a repeat is refused once access is lost.
+    await this.access.assertCan(user, dto.projectId, 'task.create');
+    if (dto.assigneeId) {
+      await this.access.assertCan(user, dto.projectId, 'task.assign');
+    }
+
+    const requestHash = hashRequest(dto);
+    if (idempotencyKey) {
+      const earlier = await this.replay(user.userId, idempotencyKey, requestHash);
+      if (earlier) return earlier;
+    }
+
+    const references = await this.checkReferences(dto);
+    let created: TaskResponseDto;
+    try {
+      created = await this.insert(user.userId, dto, references, {
+        idempotencyKey,
+        requestHash,
+      });
+    } catch (err) {
+      // Two copies of one request arrived together and the other one won. The
+      // whole transaction was rolled back, so return what the winner stored.
+      if (
+        idempotencyKey &&
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        const earlier = await this.replay(user.userId, idempotencyKey, requestHash);
+        if (earlier) return earlier;
+      }
+      throw err;
+    }
+
+    await this.audit(user, created, sourceIp);
+    return created;
+  }
+
+  async findOne(
+    user: AuthenticatedUser,
+    id: string,
+    withRecentActivity = false,
+  ): Promise<TaskResponseDto> {
+    const task = await this.prisma.task.findFirst({
+      where: { id, deletedAt: null },
+      include: { status: true },
+    });
+    if (!task) {
+      throw new NotFoundException('Task not found');
+    }
+    await this.access.assertCan(user, task.projectId, 'task.read');
+
+    const response = toResponse(task);
+    if (withRecentActivity) {
+      await this.access.assertCan(user, task.projectId, 'activity.read.task');
+      const events = await this.prisma.activityEvent.findMany({
+        where: { entityType: 'task', entityId: id },
+        orderBy: { id: 'desc' },
+        take: RECENT_ACTIVITY_LIMIT,
+      });
+      response.recentActivity = events.map(toActivity);
+    }
+    return response;
+  }
+
+  private async replay(
+    userId: string,
+    key: string,
+    requestHash: string,
+  ): Promise<TaskResponseDto | null> {
+    const stored = await this.prisma.idempotencyKey.findUnique({
+      where: { userId_endpoint_key: { userId, endpoint: CREATE_ENDPOINT, key } },
+    });
+    if (!stored) return null;
+    if (stored.requestHash !== requestHash) {
+      throw new ConflictException(
+        'This Idempotency-Key was already used with different details',
+      );
+    }
+    return stored.responseBody as unknown as TaskResponseDto;
+  }
+
+  /** Checks what the request points at and finds the status a new task starts in. */
+  private async checkReferences(dto: CreateTaskDto) {
+    const { projectId, listId, taskTypeId, assigneeId, reviewerId } = dto;
+    if (assigneeId && assigneeId === reviewerId) {
+      throw new UnprocessableEntityException('The reviewer cannot be the assignee');
+    }
+    // Both are YYYY-MM-DD, so they compare as text.
+    if (dto.startDate && dto.dueDate && dto.startDate > dto.dueDate) {
+      throw new BadRequestException('startDate cannot be later than dueDate');
+    }
+
+    const project = await this.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { orgId: true },
+    });
+    const { orgId } = project;
+
+    const list = await this.prisma.taskList.findFirst({
+      where: { id: listId, projectId, deletedAt: null },
+    });
+    if (!list) {
+      throw new BadRequestException('The list does not belong to this project');
+    }
+
+    const taskType = await this.prisma.taskType.findFirst({
+      where: { id: taskTypeId, orgId },
+    });
+    if (!taskType) {
+      throw new BadRequestException('Unknown task type');
+    }
+
+    for (const [field, userId] of [
+      ['assigneeId', assigneeId],
+      ['reviewerId', reviewerId],
+    ]) {
+      if (!userId) continue;
+      const block = await this.access.assignmentBlock(userId, projectId);
+      if (block === 'NOT_MEMBER') {
+        throw new BadRequestException(`${field} must be a member of the project`);
+      }
+      if (block === 'VIEWER') {
+        throw new BadRequestException(`${field} cannot be a viewer`);
+      }
+    }
+
+    // A workflow for this task type wins over the organization default.
+    const workflow =
+      (await this.prisma.workflow.findFirst({ where: { orgId, taskTypeId } })) ??
+      (await this.prisma.workflow.findFirst({
+        where: { orgId, taskTypeId: null, isDefault: true },
+      }));
+    const status =
+      workflow &&
+      (await this.prisma.status.findFirst({
+        where: { workflowId: workflow.id, isInitial: true },
+      }));
+    if (!status) {
+      throw new InternalServerErrorException(
+        'No initial status is configured for this task type',
+      );
+    }
+
+    return { orgId, statusId: status.id };
+  }
+
+  /** The task, its history and the reply to repeat are saved together or not at all. */
+  private insert(
+    userId: string,
+    dto: CreateTaskDto,
+    { orgId, statusId }: { orgId: string; statusId: string },
+    repeat: { idempotencyKey?: string; requestHash: string },
+  ): Promise<TaskResponseDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const task = await tx.task.create({
+        data: {
+          orgId,
+          statusId,
+          projectId: dto.projectId,
+          listId: dto.listId,
+          taskTypeId: dto.taskTypeId,
+          title: dto.title,
+          description: dto.description,
+          priority: dto.priority ?? TaskPriority.NONE,
+          assigneeId: dto.assigneeId,
+          reviewerId: dto.reviewerId,
+          createdBy: userId,
+          startDate: dto.startDate ? new Date(dto.startDate) : null,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+        },
+        include: { status: true },
+      });
+      const response = toResponse(task);
+      const json = response as unknown as Prisma.InputJsonObject;
+
+      await tx.activityEvent.create({
+        data: {
+          orgId,
+          entityType: 'task',
+          entityId: task.id,
+          actorId: userId,
+          eventType: 'task.created',
+          afterJson: json,
+        },
+      });
+
+      if (repeat.idempotencyKey) {
+        await tx.idempotencyKey.create({
+          data: {
+            userId,
+            endpoint: CREATE_ENDPOINT,
+            key: repeat.idempotencyKey,
+            requestHash: repeat.requestHash,
+            responseBody: json,
+          },
+        });
+      }
+      return response;
+    });
+  }
+
+  // The audit writer cannot join the transaction. The task already exists by
+  // now, so a failure here is logged rather than reported as a failed create.
+  private async audit(
+    user: AuthenticatedUser,
+    task: TaskResponseDto,
+    sourceIp?: string,
+  ): Promise<void> {
+    try {
+      await this.auditWriter.write({
+        actorId: user.userId,
+        actionType: 'TASK_CREATED',
+        affectedEntity: 'tasks',
+        affectedRecordId: task.id,
+        newValue: task as unknown as Record<string, unknown>,
+        sourceIp,
+        sessionId: user.sessionId,
+        result: 'SUCCESS',
+        correlationId: randomUUID(),
+      });
+    } catch (err) {
+      this.logger.error(
+        `Audit write failed for created task ${task.id}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
+  }
+}

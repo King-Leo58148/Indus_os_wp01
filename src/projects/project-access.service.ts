@@ -21,7 +21,14 @@ export interface ProjectAccess {
   permissions: ReadonlySet<string>;
 }
 
-/** Decides what a signed-in user may do in one project. */
+// Viewers only read. Admins are exempt and are handled before this is asked.
+const isReadOnly = (projectRole: ProjectMemberRole, orgRoles: string[]) =>
+  projectRole === ProjectMemberRole.VIEWER || orgRoles.includes(VIEWER_ROLE);
+
+/** Why a user cannot be given work in a project. */
+export type AssignmentBlock = 'NOT_MEMBER' | 'VIEWER';
+
+/** Decides what a user may do in one project. */
 @Injectable()
 export class ProjectAccessService {
   constructor(private readonly prisma: PrismaService) {}
@@ -47,8 +54,7 @@ export class ProjectAccessService {
 
     // A project viewer and an organization viewer are both read-only, whatever
     // other roles they hold.
-    const readOnly =
-      membership.role === ProjectMemberRole.VIEWER || user.roles.includes(VIEWER_ROLE);
+    const readOnly = isReadOnly(membership.role, user.roles);
     const roleNames = readOnly
       ? [VIEWER_ROLE]
       : [
@@ -67,6 +73,29 @@ export class ProjectAccessService {
       grants.map((grant) => grant.permission.code).filter((code) => allowed.has(code)),
     );
     return { isAdmin: false, isMember, permissions };
+  }
+
+  /**
+   * Whether someone other than the caller may be an assignee or reviewer. Their
+   * organization roles are read here, as no interface provides them.
+   */
+  async assignmentBlock(
+    userId: string,
+    projectId: string,
+  ): Promise<AssignmentBlock | null> {
+    const membership = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId } },
+      select: { role: true },
+    });
+    if (!membership) return 'NOT_MEMBER';
+
+    const userRoles = await this.prisma.userRole.findMany({
+      where: { userId, role: { deletedAt: null } },
+      select: { role: { select: { name: true } } },
+    });
+    const orgRoles = userRoles.map((userRole) => userRole.role.name);
+    if (orgRoles.includes(ADMIN_ROLE)) return null;
+    return isReadOnly(membership.role, orgRoles) ? 'VIEWER' : null;
   }
 
   /** Throws 403 unless the user holds the permission in this project. */
