@@ -2,10 +2,15 @@ import { PrismaClient, StatusCategory } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import {
   DEFAULT_STATUSES,
+  DEFAULT_TRANSITIONS,
   DEFAULT_WORKFLOW_NAME,
   ORGANIZATION,
   seedTasks,
 } from '../prisma/seed-tasks';
+
+// Several suites start the whole app at once, and the default 5 s hook limit is
+// too short when the machine is busy.
+jest.setTimeout(60_000);
 
 const TABLES = [
   'organizations',
@@ -97,12 +102,28 @@ describe('Tasks foundations (e2e)', () => {
         where: { workflow: { orgId } },
         orderBy: { id: 'asc' },
       }),
+      transitionRules: await prisma.transitionRule.findMany({
+        where: { workflow: { orgId } },
+        orderBy: { id: 'asc' },
+      }),
     });
     const before = await snapshot();
+    expect(before.transitionRules).toHaveLength(DEFAULT_TRANSITIONS.length);
 
     await seedTasks(prisma);
 
     expect(await snapshot()).toEqual(before);
+  });
+
+  it('adds the transition rules to a default workflow that has none', async () => {
+    // A database seeded before the rules existed.
+    await prisma.transitionRule.deleteMany({ where: { workflow: { orgId } } });
+
+    await seedTasks(prisma);
+
+    expect(await prisma.transitionRule.count({ where: { workflow: { orgId } } })).toBe(
+      DEFAULT_TRANSITIONS.length,
+    );
   });
 
   it('stores every timestamp in the new tables with a time zone', async () => {

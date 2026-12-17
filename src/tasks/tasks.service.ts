@@ -8,63 +8,35 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ActivityEvent, Prisma, Status, Task, TaskPriority } from '@prisma/client';
+import { Prisma, TaskPriority } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
-import { CreateTaskDto, TaskActivityDto, TaskResponseDto } from './dto/tasks.dto';
+import {
+  CreateTaskDto,
+  ListTasksQueryDto,
+  TaskPageDto,
+  TaskResponseDto,
+} from './dto/tasks.dto';
+import { decodeCursor, encodeCursor } from './cursor';
+import { toActivity, toResponse } from './task.mapper';
 
 const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
+const DEFAULT_LIMIT = 50;
 
 export interface CreateTaskOptions {
   idempotencyKey?: string;
   sourceIp?: string;
 }
 
-const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
-
-function toResponse(task: Task & { status: Status }): TaskResponseDto {
-  return {
-    id: task.id,
-    projectId: task.projectId,
-    listId: task.listId,
-    parentTaskId: task.parentTaskId,
-    taskTypeId: task.taskTypeId,
-    title: task.title,
-    description: task.description,
-    status: {
-      id: task.status.id,
-      name: task.status.name,
-      category: task.status.category,
-    },
-    priority: task.priority,
-    assigneeId: task.assigneeId,
-    reviewerId: task.reviewerId,
-    createdBy: task.createdBy,
-    startDate: day(task.startDate),
-    dueDate: day(task.dueDate),
-    version: task.version,
-    createdAt: task.createdAt.toISOString(),
-    updatedAt: task.updatedAt.toISOString(),
-  };
-}
-
-function toActivity(event: ActivityEvent): TaskActivityDto {
-  return {
-    id: Number(event.id),
-    eventType: event.eventType,
-    actorId: event.actorId,
-    before: event.beforeJson,
-    after: event.afterJson,
-    metadata: event.metadata,
-    createdAt: event.createdAt.toISOString(),
-  };
-}
+// Prisma's `contains` passes % and _ to PostgreSQL as wildcards. Escape them, so
+// a search for "100%" finds "100%" and nothing else.
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 // The same details give the same hash, whatever order the fields arrive in.
 function hashRequest(dto: CreateTaskDto): string {
@@ -161,6 +133,72 @@ export class TasksService {
       response.recentActivity = events.map(toActivity);
     }
     return response;
+  }
+
+  /** Tasks in the projects the caller may read. Anywhere else, there are none. */
+  async list(user: AuthenticatedUser, query: ListTasksQueryDto): Promise<TaskPageDto> {
+    const limit = query.limit ?? DEFAULT_LIMIT;
+    const after = query.cursor ? decodeCursor(query.cursor) : undefined;
+
+    const readable = await this.access.readableProjectIds(user);
+    const nothing = { data: [], next_cursor: null };
+    if (readable !== 'all') {
+      if (readable.length === 0) return nothing;
+      // A project the caller cannot read is not an error: it has no tasks for them.
+      if (query.projectId && !readable.includes(query.projectId)) return nothing;
+    }
+    const readableOnly: Prisma.TaskWhereInput =
+      readable === 'all' ? {} : { projectId: { in: readable } };
+
+    // A cursor must point at a task the caller could read. Anything else is
+    // refused, so a made-up ID cannot be used to probe other projects' tasks.
+    // A task deleted since the last page still works: its place is kept.
+    if (after) {
+      const known = await this.prisma.task.findFirst({
+        where: { id: after, ...readableOnly },
+        select: { id: true },
+      });
+      if (!known) throw new BadRequestException('Invalid cursor');
+    }
+
+    const where: Prisma.TaskWhereInput = {
+      deletedAt: null,
+      project: { deletedAt: null },
+      // The cursor task is where the last page ended, so it is not shown again.
+      // (Prisma's `skip: 1` would instead drop a task whenever the cursor task
+      // itself has since been deleted or filtered out.)
+      NOT: after ? { id: after } : undefined,
+      // Both conditions apply (AND). The projectId filter only narrows what the
+      // caller may read; it can never stand in for it, whatever happens above.
+      AND: [readableOnly, query.projectId ? { projectId: query.projectId } : {}],
+      listId: query.listId,
+      assigneeId: query.assigneeId,
+      reviewerId: query.reviewerId,
+      statusId: query.statusId,
+      taskTypeId: query.taskTypeId,
+      // A task with no due date never matches.
+      dueDate: query.dueBefore ? { lte: new Date(query.dueBefore) } : undefined,
+      OR: query.q
+        ? [
+            { title: { contains: escapeLike(query.q), mode: 'insensitive' } },
+            { description: { contains: escapeLike(query.q), mode: 'insensitive' } },
+          ]
+        : undefined,
+    };
+
+    // One extra row tells whether another page follows.
+    const rows = await this.prisma.task.findMany({
+      where,
+      include: { status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(after ? { cursor: { id: after } } : {}),
+    });
+    const page = rows.slice(0, limit);
+    return {
+      data: page.map(toResponse),
+      next_cursor: rows.length > limit ? encodeCursor(page[page.length - 1].id) : null,
+    };
   }
 
   private async replay(

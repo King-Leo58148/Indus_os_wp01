@@ -145,3 +145,123 @@ describe('project permissions', () => {
     expect(PERMISSIONS.map(([code]) => code as string)).not.toContain('criteria.unlock');
   });
 });
+
+describe('ProjectAccessService.readableProjectIds', () => {
+  // Each project the user belongs to, with the role they hold there.
+  function setupMemberships(memberships: Record<string, ProjectMemberRole>) {
+    const prisma = {
+      projectMember: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            Object.keys(memberships).map((projectId) => ({ projectId })),
+          ),
+      },
+      project: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ members: [{ role: memberships[where.id] }] }),
+        ),
+      },
+      rolePermission: { findMany: jest.fn().mockResolvedValue(grants) },
+    };
+    return {
+      prisma,
+      service: new ProjectAccessService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it('answers "all" for an admin, without looking at memberships', async () => {
+    const { service, prisma } = setupMemberships({});
+
+    await expect(service.readableProjectIds(user('SUPER_ADMIN'))).resolves.toBe('all');
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lists the projects a member belongs to, and only those that are not deleted', async () => {
+    const { service, prisma } = setupMemberships({
+      p1: ProjectMemberRole.MEMBER,
+      p2: ProjectMemberRole.ADMIN,
+    });
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([
+      'p1',
+      'p2',
+    ]);
+    expect(prisma.projectMember.findMany.mock.calls[0][0].where).toEqual({
+      userId: 'user-1',
+      project: { deletedAt: null },
+    });
+  });
+
+  it('includes projects where the user is a viewer, who may read', async () => {
+    const { service } = setupMemberships({ p1: ProjectMemberRole.VIEWER });
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual(['p1']);
+    await expect(service.readableProjectIds(user(VIEWER_ROLE))).resolves.toEqual(['p1']);
+  });
+
+  it('leaves out a project where task.read is not granted', async () => {
+    const { service, prisma } = setupMemberships({ p1: ProjectMemberRole.MEMBER });
+    prisma.rolePermission.findMany.mockResolvedValue([
+      { permission: { code: 'task.create' } },
+    ]);
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([]);
+  });
+
+  it('answers an empty list for a user with no memberships', async () => {
+    const { service } = setupMemberships({});
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([]);
+  });
+});
+
+describe('ProjectAccessService.isLead', () => {
+  function setupLead(role: ProjectMemberRole | null) {
+    const prisma = {
+      projectMember: {
+        findUnique: jest.fn().mockResolvedValue(role ? { role } : null),
+      },
+    };
+    return {
+      prisma,
+      service: new ProjectAccessService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it.each([['SUPER_ADMIN'], ['MANAGER']])(
+    'counts %s as a lead without a lookup',
+    async (role) => {
+      const { service, prisma } = setupLead(null);
+
+      await expect(service.isLead(user('EMPLOYEE', role), 'p1')).resolves.toBe(true);
+      expect(prisma.projectMember.findUnique).not.toHaveBeenCalled();
+    },
+  );
+
+  it('counts a project admin as a lead', async () => {
+    const { service } = setupLead(ProjectMemberRole.ADMIN);
+
+    await expect(service.isLead(user('EMPLOYEE'), 'p1')).resolves.toBe(true);
+  });
+
+  it.each([ProjectMemberRole.MEMBER, ProjectMemberRole.VIEWER, null])(
+    'does not count a project %s as a lead',
+    async (role) => {
+      const { service } = setupLead(role);
+
+      await expect(service.isLead(user('EMPLOYEE'), 'p1')).resolves.toBe(false);
+    },
+  );
+
+  it('looks the membership up for this user and project', async () => {
+    const { service, prisma } = setupLead(ProjectMemberRole.MEMBER);
+
+    await service.isLead(user('EMPLOYEE'), 'p1');
+
+    expect(prisma.projectMember.findUnique).toHaveBeenCalledWith({
+      where: { projectId_userId: { projectId: 'p1', userId: 'user-1' } },
+      select: { role: true },
+    });
+  });
+});

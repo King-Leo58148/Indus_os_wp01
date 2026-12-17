@@ -570,9 +570,10 @@ model Workflow {
   taskTypeId String? @map("task_type_id") @db.Uuid
   isDefault  Boolean @default(false) @map("is_default")
 
-  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
-  taskType     TaskType?    @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
-  statuses     Status[]
+  organization    Organization     @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  taskType        TaskType?        @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  statuses        Status[]
+  transitionRules TransitionRule[]
 
   @@index([orgId])
   @@map("workflows")
@@ -589,8 +590,10 @@ model Status {
   isQa       Boolean        @default(false) @map("is_qa")
   isReview   Boolean        @default(false) @map("is_review")
 
-  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  tasks    Task[]
+  workflow        Workflow         @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  tasks           Task[]
+  transitionsFrom TransitionRule[] @relation("TransitionFrom")
+  transitionsTo   TransitionRule[] @relation("TransitionTo")
 
   @@unique([workflowId, name])
   @@map("statuses")
@@ -638,6 +641,7 @@ model Task {
   status       Status       @relation(fields: [statusId], references: [id], onDelete: Restrict)
   parent       Task?        @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
   subtasks     Task[]       @relation("Subtasks")
+  reviews      Review[]
 
   @@index([projectId])
   @@index([listId])
@@ -677,4 +681,87 @@ model IdempotencyKey {
 
   @@id([userId, endpoint, key])
   @@map("idempotency_keys")
+}
+
+enum TransitionKind {
+  TRANSITION @map("transition")
+  CANCEL     @map("cancel")
+  REOPEN     @map("reopen")
+}
+
+/// Which status moves a workflow allows. `kind` keeps cancel and reopen out of
+/// the ordinary transition endpoint: each has its own route and its own rules.
+model TransitionRule {
+  id                 String         @id @default(uuid()) @db.Uuid
+  workflowId         String         @map("workflow_id") @db.Uuid
+  fromStatusId       String         @map("from_status_id") @db.Uuid
+  toStatusId         String         @map("to_status_id") @db.Uuid
+  kind               TransitionKind @default(TRANSITION)
+  requiredPermission String?        @map("required_permission")
+  requiresReason     Boolean        @default(false) @map("requires_reason")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workflow   Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  fromStatus Status   @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Restrict)
+  toStatus   Status   @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Restrict)
+
+  @@unique([workflowId, fromStatusId, toStatusId])
+  @@map("transition_rules")
+}
+
+enum ReviewType {
+  TECHNICAL @map("technical")
+  QA        @map("qa")
+  DESIGN    @map("design")
+  SECURITY  @map("security")
+}
+
+// CANCELLED is not in document 02: it is how a review is corrected without being
+// deleted (Matrix O-7, question 5). Approved as a deviation.
+enum ReviewStatus {
+  PENDING           @map("pending")
+  PASSED            @map("passed")
+  FAILED            @map("failed")
+  PASSED_WITH_NOTES @map("passed_with_notes")
+  CANCELLED         @map("cancelled")
+}
+
+// Reviews are never edited or deleted once decided (Matrix O-7), so the foreign
+// keys restrict instead of cascading. reviewer_id, created_by and completed_by
+// have no foreign key to users, as elsewhere in the tasks tables.
+model Review {
+  id          String       @id @default(uuid()) @db.Uuid
+  taskId      String       @map("task_id") @db.Uuid
+  reviewType  ReviewType   @map("review_type")
+  reviewerId  String       @map("reviewer_id") @db.Uuid
+  status      ReviewStatus @default(PENDING)
+  summary     String?
+  createdBy   String       @map("created_by") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt DateTime?    @map("completed_at") @db.Timestamptz(6)
+  completedBy String?      @map("completed_by") @db.Uuid
+
+  task     Task            @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  comments ReviewComment[]
+
+  @@index([taskId, createdAt])
+  @@index([reviewerId, status])
+  @@map("reviews")
+}
+
+model ReviewComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  reviewId  String   @map("review_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  review  Review          @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+  parent  ReviewComment?  @relation("ReviewCommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
+  replies ReviewComment[] @relation("ReviewCommentReplies")
+
+  @@index([reviewId, createdAt])
+  @@index([parentId])
+  @@map("review_comments")
 }

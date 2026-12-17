@@ -5,6 +5,7 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
   ADMIN_ROLE,
   ALL_PERMISSIONS,
+  MANAGER_ROLE,
   PROJECT_ADMIN_ROLE,
   PROJECT_MEMBER_ROLE,
   PROJECT_ROLE_GRANTS,
@@ -73,6 +74,45 @@ export class ProjectAccessService {
       grants.map((grant) => grant.permission.code).filter((code) => allowed.has(code)),
     );
     return { isAdmin: false, isMember, permissions };
+  }
+
+  /**
+   * The projects whose tasks the user may read: 'all' for an admin, otherwise the
+   * IDs of the projects where they hold task.read. Deleted projects are left out
+   * of the IDs; the caller must also exclude them when the answer is 'all'.
+   */
+  async readableProjectIds(user: AccessUser): Promise<'all' | string[]> {
+    if (user.roles.includes(ADMIN_ROLE)) return 'all';
+    const memberships = await this.prisma.projectMember.findMany({
+      where: { userId: user.userId, project: { deletedAt: null } },
+      select: { projectId: true },
+    });
+    const resolved = await Promise.all(
+      memberships.map(async ({ projectId }) => ({
+        projectId,
+        access: await this.resolve(user, projectId),
+      })),
+    );
+    return resolved
+      .filter(({ access }) => access.permissions.has('task.read'))
+      .map(({ projectId }) => projectId);
+  }
+
+  /**
+   * Whether the user leads this project: an admin, a manager, or a project admin.
+   * The permissions matrix gives these roles cancel and reopen outright; a member
+   * only gets them on their own tasks (condition C1). This does not check that the
+   * user belongs to the project: assertCan does.
+   */
+  async isLead(user: AccessUser, projectId: string): Promise<boolean> {
+    if (user.roles.includes(ADMIN_ROLE) || user.roles.includes(MANAGER_ROLE)) {
+      return true;
+    }
+    const membership = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: user.userId } },
+      select: { role: true },
+    });
+    return membership?.role === ProjectMemberRole.ADMIN;
   }
 
   /**
