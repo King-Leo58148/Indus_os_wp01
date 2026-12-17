@@ -87,6 +87,9 @@ All routes are prefixed `/api/v1`.
 | POST | `/webhooks` | Requires `webhook.create` — `{ url, events: DomainEventName[] }`; response includes the generated `secret` **once** |
 | PATCH | `/webhooks/:id` | Requires `webhook.update` — `{ url?, events?, active? }` |
 | DELETE | `/webhooks/:id` | Requires `webhook.delete` — soft delete + deactivate, 204 |
+| GET | `/webhooks/:id/deliveries` | Requires `webhook.delivery.read` — up to 50 rows, newest first, including failed/retried/dead-lettered attempts |
+| GET | `/reports/workload` | Requires `report.workload.read` — raw task counts per assignee by status category (`notStarted/active/done/closed/total`). Operational counts only, not a scoring formula; see note below |
+| GET | `/reports/project-health` | Requires `report.project_health.read` — raw per-project counts (`totalTasks/activeTasks/doneTasks/overdueTasks`). Same scope note applies |
 | GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
 | POST | `/communication/announcements` | Requires `announcements:create` — `{ title, body, targetDivision? }` |
 | GET | `/communication/announcements` | Requires auth only — `?page&pageSize` |
@@ -101,7 +104,13 @@ All routes are prefixed `/api/v1`.
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
-> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) gets one signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. No retry queue yet (single attempt, recorded in `webhook_deliveries` either way); see `handoffs/PERMISSIONS_MATRIX_V2_UPDATE.md` for that scope cut. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+
+> **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
+> scoring, no QA data) — distinct from "reporting aggregation" (cross-module
+> dashboards combining QA outcomes with task/project data), which the
+> Developer 2 plan assigns to Dev 3. Confirm this split with Dev 2/Dev 3
+> before either side builds further on it.
 
 > **Note:** `department.*` permission codes are defined in the Permissions
 > Matrix but intentionally not seeded or enforced by any Dev 1 endpoint. The

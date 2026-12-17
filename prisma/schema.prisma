@@ -473,8 +473,8 @@ model Webhook {
   secret    String
   events    String[]
   active    Boolean   @default(true)
-  createdAt DateTime  @default(now()) @map("created_at")
-  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   organization Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
   deliveries   WebhookDelivery[]
@@ -489,10 +489,10 @@ model WebhookDelivery {
   payload     Json
   statusCode  Int?      @map("status_code")
   response    String?
-  attemptedAt DateTime  @default(now()) @map("attempted_at")
+  attemptedAt DateTime  @default(now()) @map("attempted_at") @db.Timestamptz(6)
   success     Boolean   @default(false)
   attempt     Int       @default(1)
-  nextRetryAt DateTime? @map("next_retry_at")
+  nextRetryAt DateTime? @map("next_retry_at") @db.Timestamptz(6)
 
   webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 

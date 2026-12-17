@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { ApprovalDecision, DocumentStatus, Prisma } from '@prisma/client';
@@ -272,6 +273,8 @@ export class DocumentsService {
         timestamp: new Date().toISOString(),
         correlationId,
         idempotencyKey: approval.id,
+        orgId: await this.resolveOrgId(),
+        schemaVersion: '1.0',
         payload: { documentId, title: document.title },
       });
     }
@@ -290,5 +293,18 @@ export class DocumentsService {
     });
 
     return approval;
+  }
+
+  // Single-org deployment today — revisit if/when multi-org is needed.
+  private async resolveOrgId(): Promise<string> {
+    const organization = await this.prisma.organization.findFirst({
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!organization) {
+      throw new InternalServerErrorException(
+        'No organization configured — run prisma/seed-tasks.ts before using this endpoint',
+      );
+    }
+    return organization.id;
   }
 }

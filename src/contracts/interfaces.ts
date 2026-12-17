@@ -53,6 +53,10 @@ export interface DomainEvent<TPayload = Record<string, unknown>> {
   timestamp: string;
   correlationId: string;
   idempotencyKey: string;
+  /** Org/scope reference — required by Dev 2's cross-module event envelope. */
+  orgId: string;
+  /** Envelope shape version — bump when a breaking field change ships. */
+  schemaVersion: string;
   payload: TPayload;
 }
 
