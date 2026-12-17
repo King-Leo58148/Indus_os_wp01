@@ -149,12 +149,16 @@ describe('TasksService.create', () => {
   });
 });
 
+const CURSOR_ID = '11111111-1111-4111-8111-111111111111';
+const cursorFor = (id: string) =>
+  Buffer.from(JSON.stringify({ v: 1, id })).toString('base64url');
+
 describe('TasksService.list', () => {
   function setupList(readable: 'all' | string[]) {
     const prisma = {
       task: {
         findMany: jest.fn().mockResolvedValue([row]),
-        count: jest.fn().mockResolvedValue(7),
+        findFirst: jest.fn().mockResolvedValue({ id: CURSOR_ID }),
       },
     };
     const access = { readableProjectIds: jest.fn().mockResolvedValue(readable) };
@@ -166,29 +170,73 @@ describe('TasksService.list', () => {
   const whereOf = (prisma: ReturnType<typeof setupList>['prisma']) =>
     prisma.task.findMany.mock.calls[0][0].where;
 
-  it('returns the page with its total, newest first', async () => {
+  it('returns the page, newest first, with no next cursor on the last page', async () => {
     const { service, prisma } = setupList(['project-1']);
 
-    const page = await service.list(user, { page: 2, pageSize: 3 });
+    const page = await service.list(user, { limit: 3 });
 
-    expect(page).toMatchObject({ total: 7, page: 2, pageSize: 3 });
-    expect(page.items).toHaveLength(1);
+    expect(page.data).toHaveLength(1);
+    expect(page.next_cursor).toBeNull();
     expect(prisma.task.findMany.mock.calls[0][0]).toMatchObject({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: 3,
-      take: 3,
+      take: 4,
     });
-    expect(prisma.task.count).toHaveBeenCalledWith({ where: whereOf(prisma) });
+    expect(prisma.task.findMany.mock.calls[0][0]).not.toHaveProperty('cursor');
   });
 
-  it('defaults to page 1 of 50', async () => {
+  it('defaults to 50 a page', async () => {
     const { service, prisma } = setupList(['project-1']);
 
-    await expect(service.list(user, {})).resolves.toMatchObject({
-      page: 1,
-      pageSize: 50,
+    await service.list(user, {});
+
+    expect(prisma.task.findMany.mock.calls[0][0]).toMatchObject({ take: 51 });
+  });
+
+  it('gives a cursor for the last task on the page when more follow', async () => {
+    const { service, prisma } = setupList(['project-1']);
+    const second = { ...row, id: 'task-2' };
+    prisma.task.findMany.mockResolvedValue([row, second, { ...row, id: 'task-3' }]);
+
+    const page = await service.list(user, { limit: 2 });
+
+    expect(page.data.map((task) => task.id)).toEqual(['task-1', 'task-2']);
+    expect(page.next_cursor).toBe(
+      Buffer.from(JSON.stringify({ v: 1, id: 'task-2' })).toString('base64url'),
+    );
+  });
+
+  it('starts after the cursor task, once it is checked against what the caller may read', async () => {
+    const { service, prisma } = setupList(['project-1']);
+
+    await service.list(user, { cursor: cursorFor(CURSOR_ID) });
+
+    expect(prisma.task.findFirst.mock.calls[0][0].where).toEqual({
+      id: CURSOR_ID,
+      projectId: { in: ['project-1'] },
     });
-    expect(prisma.task.findMany.mock.calls[0][0]).toMatchObject({ skip: 0, take: 50 });
+    const query = prisma.task.findMany.mock.calls[0][0];
+    expect(query).toMatchObject({ cursor: { id: CURSOR_ID } });
+    // The cursor task is left out by its ID, not by skipping a row, so a cursor
+    // task that has been deleted since cannot make a following task vanish.
+    expect(query).not.toHaveProperty('skip');
+    expect(query.where.NOT).toEqual({ id: CURSOR_ID });
+  });
+
+  it('refuses a cursor that does not decode, or is not for a task they may read', async () => {
+    const { service, prisma } = setupList(['project-1']);
+
+    for (const cursor of [
+      'not-a-cursor',
+      Buffer.from('{"v":2,"id":"x"}').toString('base64url'),
+      cursorFor('not-a-uuid'),
+    ]) {
+      await expect(service.list(user, { cursor })).rejects.toThrow(BadRequestException);
+    }
+    prisma.task.findFirst.mockResolvedValue(null);
+    await expect(service.list(user, { cursor: cursorFor(CURSOR_ID) })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.task.findMany).not.toHaveBeenCalled();
   });
 
   it('limits a member to their projects and hides deleted tasks and projects', async () => {
@@ -221,14 +269,11 @@ describe('TasksService.list', () => {
   it('returns nothing, and asks the database nothing, for a user with no projects', async () => {
     const { service, prisma } = setupList([]);
 
-    await expect(service.list(user, { page: 2 })).resolves.toEqual({
-      items: [],
-      total: 0,
-      page: 2,
-      pageSize: 50,
+    await expect(service.list(user, {})).resolves.toEqual({
+      data: [],
+      next_cursor: null,
     });
     expect(prisma.task.findMany).not.toHaveBeenCalled();
-    expect(prisma.task.count).not.toHaveBeenCalled();
   });
 
   it('returns nothing for a projectId the caller cannot read', async () => {
@@ -236,7 +281,7 @@ describe('TasksService.list', () => {
 
     const page = await service.list(user, { projectId: 'project-9' });
 
-    expect(page).toMatchObject({ items: [], total: 0 });
+    expect(page).toEqual({ data: [], next_cursor: null });
     expect(prisma.task.findMany).not.toHaveBeenCalled();
   });
 

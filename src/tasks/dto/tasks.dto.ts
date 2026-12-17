@@ -135,20 +135,22 @@ export class ListTasksQueryDto {
   @MaxLength(200)
   q?: string;
 
-  @ApiPropertyOptional({ default: 1, minimum: 1 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  page?: number = 1;
-
   @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 100 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
-  pageSize?: number = 50;
+  limit?: number = 50;
+
+  @ApiPropertyOptional({
+    description: 'Opaque. Pass the next_cursor of the previous page to get the next one.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  cursor?: string;
 }
 
 export class TaskStatusDto {
@@ -243,14 +245,12 @@ export class TaskResponseDto {
 
 export class TaskPageDto {
   @ApiProperty({ type: [TaskResponseDto] })
-  items: TaskResponseDto[];
+  data: TaskResponseDto[];
 
-  @ApiProperty({ description: 'All matching tasks, not only this page' })
-  total: number;
-
-  @ApiProperty()
-  page: number;
-
-  @ApiProperty()
-  pageSize: number;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Pass as cursor to get the next page. Null on the last page.',
+  })
+  next_cursor: string | null;
 }

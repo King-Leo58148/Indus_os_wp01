@@ -26,7 +26,8 @@ import {
 const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
-const DEFAULT_PAGE_SIZE = 50;
+const DEFAULT_LIMIT = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CreateTaskOptions {
   idempotencyKey?: string;
@@ -36,6 +37,23 @@ export interface CreateTaskOptions {
 // Prisma's `contains` passes % and _ to PostgreSQL as wildcards. Escape them, so
 // a search for "100%" finds "100%" and nothing else.
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+// The cursor is the ID of the last task on the page, wrapped so clients treat it
+// as opaque. The next page starts after that task in (created_at, id) order.
+const encodeCursor = (id: string) =>
+  Buffer.from(JSON.stringify({ v: 1, id })).toString('base64url');
+
+function decodeCursor(cursor: string): string {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (parsed?.v === 1 && typeof parsed.id === 'string' && UUID.test(parsed.id)) {
+      return parsed.id;
+    }
+  } catch {
+    // Falls through to the error below.
+  }
+  throw new BadRequestException('Invalid cursor');
+}
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
@@ -176,26 +194,40 @@ export class TasksService {
 
   /** Tasks in the projects the caller may read. Anywhere else, there are none. */
   async list(user: AuthenticatedUser, query: ListTasksQueryDto): Promise<TaskPageDto> {
-    const page = query.page ?? 1;
-    const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
+    const limit = query.limit ?? DEFAULT_LIMIT;
+    const after = query.cursor ? decodeCursor(query.cursor) : undefined;
 
     const readable = await this.access.readableProjectIds(user);
-    const nothing = { items: [], total: 0, page, pageSize };
+    const nothing = { data: [], next_cursor: null };
     if (readable !== 'all') {
       if (readable.length === 0) return nothing;
       // A project the caller cannot read is not an error: it has no tasks for them.
       if (query.projectId && !readable.includes(query.projectId)) return nothing;
     }
+    const readableOnly: Prisma.TaskWhereInput =
+      readable === 'all' ? {} : { projectId: { in: readable } };
+
+    // A cursor must point at a task the caller could read. Anything else is
+    // refused, so a made-up ID cannot be used to probe other projects' tasks.
+    // A task deleted since the last page still works: its place is kept.
+    if (after) {
+      const known = await this.prisma.task.findFirst({
+        where: { id: after, ...readableOnly },
+        select: { id: true },
+      });
+      if (!known) throw new BadRequestException('Invalid cursor');
+    }
 
     const where: Prisma.TaskWhereInput = {
       deletedAt: null,
       project: { deletedAt: null },
+      // The cursor task is where the last page ended, so it is not shown again.
+      // (Prisma's `skip: 1` would instead drop a task whenever the cursor task
+      // itself has since been deleted or filtered out.)
+      NOT: after ? { id: after } : undefined,
       // Both conditions apply (AND). The projectId filter only narrows what the
       // caller may read; it can never stand in for it, whatever happens above.
-      AND: [
-        readable === 'all' ? {} : { projectId: { in: readable } },
-        query.projectId ? { projectId: query.projectId } : {},
-      ],
+      AND: [readableOnly, query.projectId ? { projectId: query.projectId } : {}],
       listId: query.listId,
       assigneeId: query.assigneeId,
       reviewerId: query.reviewerId,
@@ -211,17 +243,19 @@ export class TasksService {
         : undefined,
     };
 
-    const [rows, total] = await Promise.all([
-      this.prisma.task.findMany({
-        where,
-        include: { status: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.task.count({ where }),
-    ]);
-    return { items: rows.map(toResponse), total, page, pageSize };
+    // One extra row tells whether another page follows.
+    const rows = await this.prisma.task.findMany({
+      where,
+      include: { status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(after ? { cursor: { id: after } } : {}),
+    });
+    const page = rows.slice(0, limit);
+    return {
+      data: page.map(toResponse),
+      next_cursor: rows.length > limit ? encodeCursor(page[page.length - 1].id) : null,
+    };
   }
 
   private async replay(
