@@ -15,6 +15,8 @@ describe('registerNotificationSubscriptions', () => {
       'task.qa_requested',
       'qa.completed',
       'task.completed',
+      'task.reopened',
+      'task.cancelled',
       'document.approved',
       'github.pull_request.updated',
     ];
@@ -43,6 +45,24 @@ describe('registerNotificationSubscriptions', () => {
     expect(mockNotifications.publishFromEvent).toHaveBeenCalledWith(
       event,
       expect.objectContaining({ category: 'TASK_ASSIGNED' }),
+    );
+
+    const reopenedCall = mockEventBus.subscribe.mock.calls.find(
+      (call) => call[0] === 'task.reopened',
+    );
+    reopenedCall[1]({ ...event, eventName: 'task.reopened' });
+    expect(mockNotifications.publishFromEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'task.reopened' }),
+      expect.objectContaining({ category: 'TASK_REOPENED' }),
+    );
+
+    const cancelledCall = mockEventBus.subscribe.mock.calls.find(
+      (call) => call[0] === 'task.cancelled',
+    );
+    cancelledCall[1]({ ...event, eventName: 'task.cancelled' });
+    expect(mockNotifications.publishFromEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'task.cancelled' }),
+      expect.objectContaining({ category: 'TASK_CANCELLED' }),
     );
   });
 });

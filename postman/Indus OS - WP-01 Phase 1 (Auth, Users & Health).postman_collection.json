@@ -569,7 +569,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"]\n}",
+              "raw": "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"],\n  \"emailOptOutCategories\": [\"TASK_REOPENED\"]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -587,6 +587,10 @@
                   "",
                   "pm.test('persists the muted categories list', () => {",
                   "  pm.expect(pm.response.json().mutedCategories).to.eql(['ANNOUNCEMENT']);",
+                  "});",
+                  "",
+                  "pm.test('persists the email opt-out categories list', () => {",
+                  "  pm.expect(pm.response.json().emailOptOutCategories).to.eql(['TASK_REOPENED']);",
                   "});"
                 ]
               }

@@ -19,7 +19,10 @@ describe('UsersService.updateNotificationPreferences', () => {
 
   it('persists mutedCategories into the user.notification_preferences JSON column', async () => {
     mockPrisma.user.update.mockResolvedValue({
-      notificationPreferences: { mutedCategories: ['ANNOUNCEMENT'] },
+      notificationPreferences: {
+        mutedCategories: ['ANNOUNCEMENT'],
+        emailOptOutCategories: [],
+      },
     });
 
     const result = await service.updateNotificationPreferences('user-1', {
@@ -28,8 +31,40 @@ describe('UsersService.updateNotificationPreferences', () => {
 
     expect(mockPrisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      data: { notificationPreferences: { mutedCategories: ['ANNOUNCEMENT'] } },
+      data: {
+        notificationPreferences: {
+          mutedCategories: ['ANNOUNCEMENT'],
+          emailOptOutCategories: [],
+        },
+      },
     });
-    expect(result).toEqual({ mutedCategories: ['ANNOUNCEMENT'] });
+    expect(result).toEqual({
+      mutedCategories: ['ANNOUNCEMENT'],
+      emailOptOutCategories: [],
+    });
+  });
+
+  it('persists emailOptOutCategories alongside mutedCategories when given', async () => {
+    mockPrisma.user.update.mockResolvedValue({
+      notificationPreferences: {
+        mutedCategories: [],
+        emailOptOutCategories: ['TASK_REOPENED'],
+      },
+    });
+
+    await service.updateNotificationPreferences('user-1', {
+      mutedCategories: [],
+      emailOptOutCategories: ['TASK_REOPENED'],
+    } as never);
+
+    expect(mockPrisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: {
+        notificationPreferences: {
+          mutedCategories: [],
+          emailOptOutCategories: ['TASK_REOPENED'],
+        },
+      },
+    });
   });
 });
