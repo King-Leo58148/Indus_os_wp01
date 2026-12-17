@@ -30,7 +30,7 @@ describe('TasksController', () => {
   });
 
   it('list passes the user and the query on', async () => {
-    const query = { projectId: 'project-1', page: 2 } as never;
+    const query = { projectId: 'project-1', limit: 2 } as never;
 
     await controller.list(req, query);
 

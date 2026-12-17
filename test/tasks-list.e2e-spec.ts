@@ -24,6 +24,7 @@ describe('Tasks: list (e2e)', () => {
   // Every title carries this, so a search can pick out this suite's tasks from
   // whatever other suites left in the shared database.
   const marker = randomUUID().slice(0, 8);
+  const createdUserIds: string[] = [];
   let app: INestApplication;
   let orgId: string;
   let projectA: string;
@@ -75,6 +76,7 @@ describe('Tasks: list (e2e)', () => {
         expiresAt: new Date(Date.now() + 3_600_000),
       },
     });
+    createdUserIds.push(user.id);
     for (const [projectId, memberRole] of projects) {
       await prisma.projectMember.create({
         data: { projectId, userId: user.id, role: memberRole },
@@ -139,7 +141,7 @@ describe('Tasks: list (e2e)', () => {
       .get('/api/v1/tasks')
       .query(query)
       .set('Authorization', `Bearer ${user.token}`);
-  const idsOf = (body: { items: ListedTask[] }) => body.items.map((item) => item.id);
+  const idsOf = (body: { data: ListedTask[] }) => body.data.map((item) => item.id);
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -248,7 +250,7 @@ describe('Tasks: list (e2e)', () => {
   });
 
   afterAll(async () => {
-    const ids = Object.values(users ?? {}).map((user) => user.id);
+    const ids = createdUserIds;
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });
@@ -263,7 +265,7 @@ describe('Tasks: list (e2e)', () => {
     it('shows an admin every live task in every project, members or not', async () => {
       const res = await list(users.admin, { q: marker }).expect(200);
 
-      expect(res.body.total).toBe(4);
+      expect(res.body.data).toHaveLength(4);
       expect(new Set(idsOf(res.body))).toEqual(
         new Set([tasks.report, tasks.plan, tasks.undated, tasks.other]),
       );
@@ -277,7 +279,7 @@ describe('Tasks: list (e2e)', () => {
         expect(new Set(idsOf(res.body))).toEqual(
           new Set([tasks.report, tasks.plan, tasks.undated]),
         );
-        expect(res.body).toMatchObject({ total: 3, page: 1, pageSize: 50 });
+        expect(res.body.next_cursor).toBeNull();
       },
     );
 
@@ -290,13 +292,13 @@ describe('Tasks: list (e2e)', () => {
     it('shows a non-member nothing, and says so with 200', async () => {
       const res = await list(users.outsider).expect(200);
 
-      expect(res.body).toEqual({ items: [], total: 0, page: 1, pageSize: 50 });
+      expect(res.body).toEqual({ data: [], next_cursor: null });
     });
 
     it('shows a non-member nothing even when they search for the marker', async () => {
       const res = await list(users.outsider, { q: marker }).expect(200);
 
-      expect(res.body.total).toBe(0);
+      expect(res.body.data).toHaveLength(0);
     });
   });
 
@@ -304,25 +306,25 @@ describe('Tasks: list (e2e)', () => {
     it('narrows to that project for someone who belongs to it', async () => {
       const res = await list(users.member, { projectId: projectA }).expect(200);
 
-      expect(res.body.total).toBe(3);
+      expect(res.body.data).toHaveLength(3);
     });
 
     it('gives a member an empty list for a project they are not in', async () => {
       const res = await list(users.member, { projectId: projectB }).expect(200);
 
-      expect(res.body).toMatchObject({ items: [], total: 0 });
+      expect(res.body).toEqual({ data: [], next_cursor: null });
     });
 
     it('gives a member of B an empty list for project A', async () => {
       const res = await list(users.elsewhere, { projectId: projectA }).expect(200);
 
-      expect(res.body).toMatchObject({ items: [], total: 0 });
+      expect(res.body).toEqual({ data: [], next_cursor: null });
     });
 
     it('gives a non-member an empty list for any project', async () => {
       const res = await list(users.outsider, { projectId: projectA }).expect(200);
 
-      expect(res.body.total).toBe(0);
+      expect(res.body.data).toHaveLength(0);
     });
 
     it('lets an admin filter on any project', async () => {
@@ -334,7 +336,7 @@ describe('Tasks: list (e2e)', () => {
     it('gives nothing, even to an admin, for a project that does not exist', async () => {
       const res = await list(users.admin, { projectId: randomUUID() }).expect(200);
 
-      expect(res.body.total).toBe(0);
+      expect(res.body.data).toHaveLength(0);
     });
   });
 
@@ -354,7 +356,7 @@ describe('Tasks: list (e2e)', () => {
 
       expect(idsOf(admin.body)).not.toContain(tasks.inGone);
       expect(idsOf(member.body)).not.toContain(tasks.inGone);
-      expect(asked.body.total).toBe(0);
+      expect(asked.body.data).toHaveLength(0);
     });
   });
 
@@ -418,7 +420,7 @@ describe('Tasks: list (e2e)', () => {
       async (q) => {
         const res = await list(users.admin, { q: `${q}${marker}` }).expect(200);
 
-        expect(res.body.total).toBe(0);
+        expect(res.body.data).toHaveLength(0);
       },
     );
 
@@ -436,7 +438,7 @@ describe('Tasks: list (e2e)', () => {
       // Unescaped, "\<marker>" would match every title that holds the marker.
       const res = await list(users.admin, { q: `\\${marker}` }).expect(200);
 
-      expect(res.body.total).toBe(0);
+      expect(res.body.data).toHaveLength(0);
     });
 
     it('combines filters, and each one only narrows the result', async () => {
@@ -456,32 +458,167 @@ describe('Tasks: list (e2e)', () => {
   });
 
   describe('paging and order', () => {
+    const cursorOf = (id: string) =>
+      Buffer.from(JSON.stringify({ v: 1, id })).toString('base64url');
+    // Reads every page of a query and returns the IDs in the order received.
+    const walk = async (user: TestUser, limit: number, query = {}) => {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let pages = 0; pages < 50; pages++) {
+        const res = await list(user, {
+          ...query,
+          limit,
+          ...(cursor ? { cursor } : {}),
+        }).expect(200);
+        expect(res.body.data.length).toBeLessThanOrEqual(limit);
+        seen.push(...idsOf(res.body));
+        if (res.body.next_cursor === null) return seen;
+        cursor = res.body.next_cursor;
+      }
+      throw new Error('The cursor never ran out');
+    };
+
     it('lists the newest task first', async () => {
       const res = await list(users.member).expect(200);
 
       expect(idsOf(res.body)).toEqual([tasks.undated, tasks.plan, tasks.report]);
     });
 
-    it('splits the list into pages that do not overlap', async () => {
-      const first = await list(users.member, { page: 1, pageSize: 2 }).expect(200);
-      const second = await list(users.member, { page: 2, pageSize: 2 }).expect(200);
-
-      expect(first.body).toMatchObject({ total: 3, page: 1, pageSize: 2 });
+    it('splits the list into pages that do not overlap, and says when there are no more', async () => {
+      const first = await list(users.member, { limit: 2 }).expect(200);
       expect(idsOf(first.body)).toEqual([tasks.undated, tasks.plan]);
-      expect(second.body).toMatchObject({ total: 3, page: 2, pageSize: 2 });
+      expect(first.body.next_cursor).toEqual(expect.any(String));
+
+      const second = await list(users.member, {
+        limit: 2,
+        cursor: first.body.next_cursor,
+      }).expect(200);
       expect(idsOf(second.body)).toEqual([tasks.report]);
+      expect(second.body.next_cursor).toBeNull();
     });
 
-    it('gives an empty page past the end, with the true total', async () => {
-      const res = await list(users.member, { page: 5, pageSize: 2 }).expect(200);
+    it('gives no next cursor when the last page is exactly full', async () => {
+      const res = await list(users.member, { limit: 3 }).expect(200);
 
-      expect(res.body).toEqual({ items: [], total: 3, page: 5, pageSize: 2 });
+      expect(res.body.data).toHaveLength(3);
+      expect(res.body.next_cursor).toBeNull();
+    });
+
+    it('walks one task at a time through the whole list', async () => {
+      expect(await walk(users.member, 1)).toEqual([
+        tasks.undated,
+        tasks.plan,
+        tasks.report,
+      ]);
+    });
+
+    it('keeps the filters and the readable limit on every page', async () => {
+      expect(await walk(users.member, 1, { dueBefore: '2026-12-31' })).toEqual([
+        tasks.plan,
+        tasks.report,
+      ]);
+      expect(await walk(users.outsider, 1)).toEqual([]);
+    });
+
+    describe('with ties', () => {
+      let pager: TestUser;
+      let expected: string[];
+
+      // These tasks carry the suite's marker too, so this runs after the tests
+      // that count marked tasks.
+      beforeAll(async () => {
+        const project = await createProject('Pager');
+        pager = await createUser('EMPLOYEE', [[project.id, 'MEMBER']]);
+        const listId = project.taskLists[0].id;
+        // Seven tasks: five created at the very same instant, and two that differ
+        // from them only after the millisecond, which a JavaScript Date drops.
+        const ids: string[] = [];
+        for (let n = 0; n < 7; n++) {
+          ids.push(
+            await createTask({ title: `Tie ${n}`, projectId: project.id, listId }),
+          );
+        }
+        const stamps = [
+          '2026-12-10T09:00:00.123456Z',
+          '2026-12-10T09:00:00.123456Z',
+          '2026-12-10T09:00:00.123456Z',
+          '2026-12-10T09:00:00.123456Z',
+          '2026-12-10T09:00:00.123456Z',
+          '2026-12-10T09:00:00.123900Z',
+          '2026-12-10T09:00:00.123100Z',
+        ];
+        for (const [n, id] of ids.entries()) {
+          await prisma.$executeRaw`
+            UPDATE tasks SET created_at = ${stamps[n]}::timestamptz WHERE id = ${id}::uuid`;
+        }
+        const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id::text FROM tasks WHERE project_id = ${project.id}::uuid
+          ORDER BY created_at DESC, id DESC`;
+        expected = rows.map((row) => row.id);
+      });
+
+      it.each([1, 2, 3, 6, 7])(
+        'lists every task once, in order, %i at a time',
+        async (limit) => {
+          expect(await walk(pager, limit)).toEqual(expected);
+        },
+      );
+    });
+
+    describe('the cursor', () => {
+      it('is not tied to the page it came from: it keeps its place when the task is deleted', async () => {
+        const first = await list(users.member, { limit: 1 }).expect(200);
+        const lastSeen = idsOf(first.body)[0];
+        await prisma.task.update({
+          where: { id: lastSeen },
+          data: { deletedAt: new Date() },
+        });
+        try {
+          const next = await list(users.member, {
+            limit: 5,
+            cursor: first.body.next_cursor,
+          }).expect(200);
+
+          expect(idsOf(next.body)).toEqual([tasks.plan, tasks.report]);
+        } finally {
+          await prisma.task.update({
+            where: { id: lastSeen },
+            data: { deletedAt: null },
+          });
+        }
+      });
+
+      it('is refused when it names a task the caller may not read', async () => {
+        // A task in another project, a task that does not exist, and a task
+        // in a project the caller is not in.
+        await list(users.member, { cursor: cursorOf(tasks.other) }).expect(400);
+        await list(users.member, { cursor: cursorOf(randomUUID()) }).expect(400);
+        await list(users.elsewhere, { cursor: cursorOf(tasks.report) }).expect(400);
+      });
+
+      it('gives someone with no projects an empty list, with a cursor or without', async () => {
+        const res = await list(users.outsider, { cursor: cursorOf(tasks.report) });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ data: [], next_cursor: null });
+      });
+
+      it('lets an admin use a cursor for any live task', async () => {
+        await list(users.admin, { cursor: cursorOf(tasks.other) }).expect(200);
+      });
+
+      it('is refused when it is not one of ours', async () => {
+        await list(users.member, { cursor: cursorOf('not-a-uuid') }).expect(400);
+        await list(users.member, {
+          cursor: Buffer.from('{"v":2,"id":"x"}').toString('base64url'),
+        }).expect(400);
+      });
     });
 
     it('returns each task as the single-task read does, without activity', async () => {
       const res = await list(users.member, { q: 'Alpha' }).expect(200);
 
-      expect(res.body.items[0]).toMatchObject({
+      expect(res.body.data[0]).toMatchObject({
         id: tasks.report,
         projectId: projectA,
         status: { name: 'Doing', category: 'ACTIVE' },
@@ -489,7 +626,7 @@ describe('Tasks: list (e2e)', () => {
         dueDate: '2026-12-01',
         version: 1,
       });
-      expect(res.body.items[0]).not.toHaveProperty('recentActivity');
+      expect(res.body.data[0]).not.toHaveProperty('recentActivity');
     });
   });
 
@@ -506,18 +643,22 @@ describe('Tasks: list (e2e)', () => {
       ['an empty search', { q: '' }],
       ['a blank search', { q: '   ' }],
       ['a search over 200 characters', { q: 'x'.repeat(201) }],
-      ['page 0', { page: 0 }],
-      ['a page that is not a number', { page: 'two' }],
-      ['a page size of 0', { pageSize: 0 }],
-      ['a page size over 100', { pageSize: 101 }],
+      ['a limit of 0', { limit: 0 }],
+      ['a limit that is not a number', { limit: 'two' }],
+      ['a limit over 100', { limit: 101 }],
+      ['an empty cursor', { cursor: '' }],
+      ['a cursor that is not a cursor', { cursor: 'nope' }],
+      ['a cursor over 200 characters', { cursor: 'x'.repeat(201) }],
+      ['the old page parameter', { page: 1 }],
+      ['the old pageSize parameter', { pageSize: 10 }],
       ['a parameter the list does not know', { colour: 'red' }],
       ['the snake_case form of a filter', { project_id: randomUUID() }],
     ])('rejects %s with 400', async (_name, query) => {
       await list(users.member, query).expect(400);
     });
 
-    it('accepts a page size of exactly 100', async () => {
-      await list(users.member, { pageSize: 100 }).expect(200);
+    it('accepts a limit of exactly 100', async () => {
+      await list(users.member, { limit: 100 }).expect(200);
     });
 
     it('refuses a request without a token', async () => {
@@ -544,11 +685,6 @@ describe('Tasks: list (e2e)', () => {
       string,
       { properties: object; required?: string[] }
     >;
-    expect(Object.keys(schemas.TaskPageDto.properties)).toEqual([
-      'items',
-      'total',
-      'page',
-      'pageSize',
-    ]);
+    expect(Object.keys(schemas.TaskPageDto.properties)).toEqual(['data', 'next_cursor']);
   });
 });
