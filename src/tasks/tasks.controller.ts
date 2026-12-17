@@ -31,6 +31,7 @@ import {
   CreateTaskDto,
   GetTaskQueryDto,
   ListTasksQueryDto,
+  ReasonDto,
   TaskPageDto,
   TaskResponseDto,
   TransitionTaskDto,
@@ -139,6 +140,94 @@ export class TasksController {
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     return this.transitions.transition(req.user, id, dto, {
+      ifMatch,
+      idempotencyKey,
+      sourceIp: req.ip,
+    });
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a task (task.cancel)',
+    description:
+      'A reason is required. Members may cancel only tasks they created or are assigned to; admins, managers and project admins may cancel any task in their project. A done or cancelled task cannot be cancelled.',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Up to 100 characters. Repeating a request with the same key returns the first result.',
+  })
+  @ApiOkResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid input' })
+  @ApiForbiddenResponse({
+    description: 'Not allowed in this project, or a member who has no part in the task',
+  })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({
+    description:
+      'transition_not_allowed, version_conflict (stale If-Match), or an Idempotency-Key used with different details',
+  })
+  @ApiUnprocessableEntityResponse({ description: 'A reason is required' })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  cancel(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.transitions.cancel(req.user, id, dto, {
+      ifMatch,
+      idempotencyKey,
+      sourceIp: req.ip,
+    });
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reopen a done or cancelled task (task.reopen)',
+    description:
+      'A reason is required. A done task goes back to In Progress and a cancelled task to Not Started. Members may reopen only tasks they created or are assigned to. The task’s reopen count goes up by one.',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Up to 100 characters. Repeating a request with the same key returns the first result.',
+  })
+  @ApiOkResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid input' })
+  @ApiForbiddenResponse({
+    description: 'Not allowed in this project, or a member who has no part in the task',
+  })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({
+    description:
+      'transition_not_allowed, version_conflict (stale If-Match), or an Idempotency-Key used with different details',
+  })
+  @ApiUnprocessableEntityResponse({ description: 'A reason is required' })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  reopen(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.transitions.reopen(req.user, id, dto, {
       ifMatch,
       idempotencyKey,
       sourceIp: req.ip,

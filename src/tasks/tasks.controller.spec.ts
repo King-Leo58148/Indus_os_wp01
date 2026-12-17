@@ -2,7 +2,7 @@ import { TasksController } from './tasks.controller';
 
 describe('TasksController', () => {
   const service = { create: jest.fn(), findOne: jest.fn(), list: jest.fn() };
-  const transitions = { transition: jest.fn() };
+  const transitions = { transition: jest.fn(), cancel: jest.fn(), reopen: jest.fn() };
   const controller = new TasksController(service as never, transitions as never);
   const user = { userId: 'user-1' };
   const req = { user, ip: '127.0.0.1' } as never;
@@ -49,4 +49,19 @@ describe('TasksController', () => {
       sourceIp: '127.0.0.1',
     });
   });
+
+  it.each(['cancel', 'reopen'] as const)(
+    '%s passes the user, id, reason, headers and address on',
+    async (action) => {
+      const dto = { reason: 'Because' } as never;
+
+      await controller[action](req, 'task-1', dto, '3', 'key-1');
+
+      expect(transitions[action]).toHaveBeenCalledWith(user, 'task-1', dto, {
+        ifMatch: '3',
+        idempotencyKey: 'key-1',
+        sourceIp: '127.0.0.1',
+      });
+    },
+  );
 });
