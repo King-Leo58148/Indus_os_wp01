@@ -1,16 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StatusCategory, TaskPriority } from '@prisma/client';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
   IsIn,
+  IsInt,
   IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,6 +81,74 @@ export class GetTaskQueryDto {
   @IsOptional()
   @IsIn(['recentActivity'])
   include?: 'recentActivity';
+}
+
+export class ListTasksQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  listId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  assigneeId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  reviewerId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  statusId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  taskTypeId?: string;
+
+  @ApiPropertyOptional({
+    format: 'date',
+    example: '2026-03-15',
+    description: 'Tasks due on or before this day',
+  })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'dueBefore must be a date as YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  dueBefore?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 200,
+    description: 'Case-insensitive match on the title or description',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  q?: string;
+
+  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number = 50;
 }
 
 export class TaskStatusDto {
@@ -168,4 +239,18 @@ export class TaskResponseDto {
 
   @ApiPropertyOptional({ type: [TaskActivityDto] })
   recentActivity?: TaskActivityDto[];
+}
+
+export class TaskPageDto {
+  @ApiProperty({ type: [TaskResponseDto] })
+  items: TaskResponseDto[];
+
+  @ApiProperty({ description: 'All matching tasks, not only this page' })
+  total: number;
+
+  @ApiProperty()
+  page: number;
+
+  @ApiProperty()
+  pageSize: number;
 }

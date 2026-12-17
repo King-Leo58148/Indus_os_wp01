@@ -145,3 +145,73 @@ describe('project permissions', () => {
     expect(PERMISSIONS.map(([code]) => code as string)).not.toContain('criteria.unlock');
   });
 });
+
+describe('ProjectAccessService.readableProjectIds', () => {
+  // Each project the user belongs to, with the role they hold there.
+  function setupMemberships(memberships: Record<string, ProjectMemberRole>) {
+    const prisma = {
+      projectMember: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            Object.keys(memberships).map((projectId) => ({ projectId })),
+          ),
+      },
+      project: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ members: [{ role: memberships[where.id] }] }),
+        ),
+      },
+      rolePermission: { findMany: jest.fn().mockResolvedValue(grants) },
+    };
+    return {
+      prisma,
+      service: new ProjectAccessService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it('answers "all" for an admin, without looking at memberships', async () => {
+    const { service, prisma } = setupMemberships({});
+
+    await expect(service.readableProjectIds(user('SUPER_ADMIN'))).resolves.toBe('all');
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lists the projects a member belongs to, and only those that are not deleted', async () => {
+    const { service, prisma } = setupMemberships({
+      p1: ProjectMemberRole.MEMBER,
+      p2: ProjectMemberRole.ADMIN,
+    });
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([
+      'p1',
+      'p2',
+    ]);
+    expect(prisma.projectMember.findMany.mock.calls[0][0].where).toEqual({
+      userId: 'user-1',
+      project: { deletedAt: null },
+    });
+  });
+
+  it('includes projects where the user is a viewer, who may read', async () => {
+    const { service } = setupMemberships({ p1: ProjectMemberRole.VIEWER });
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual(['p1']);
+    await expect(service.readableProjectIds(user(VIEWER_ROLE))).resolves.toEqual(['p1']);
+  });
+
+  it('leaves out a project where task.read is not granted', async () => {
+    const { service, prisma } = setupMemberships({ p1: ProjectMemberRole.MEMBER });
+    prisma.rolePermission.findMany.mockResolvedValue([
+      { permission: { code: 'task.create' } },
+    ]);
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([]);
+  });
+
+  it('answers an empty list for a user with no memberships', async () => {
+    const { service } = setupMemberships({});
+
+    await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([]);
+  });
+});

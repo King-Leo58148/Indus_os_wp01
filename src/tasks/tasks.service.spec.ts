@@ -148,3 +148,152 @@ describe('TasksService.create', () => {
     log.mockRestore();
   });
 });
+
+describe('TasksService.list', () => {
+  function setupList(readable: 'all' | string[]) {
+    const prisma = {
+      task: {
+        findMany: jest.fn().mockResolvedValue([row]),
+        count: jest.fn().mockResolvedValue(7),
+      },
+    };
+    const access = { readableProjectIds: jest.fn().mockResolvedValue(readable) };
+    const service = new TasksService(prisma as never, access as never, {
+      write: jest.fn(),
+    });
+    return { service, prisma, access };
+  }
+  const whereOf = (prisma: ReturnType<typeof setupList>['prisma']) =>
+    prisma.task.findMany.mock.calls[0][0].where;
+
+  it('returns the page with its total, newest first', async () => {
+    const { service, prisma } = setupList(['project-1']);
+
+    const page = await service.list(user, { page: 2, pageSize: 3 });
+
+    expect(page).toMatchObject({ total: 7, page: 2, pageSize: 3 });
+    expect(page.items).toHaveLength(1);
+    expect(prisma.task.findMany.mock.calls[0][0]).toMatchObject({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: 3,
+      take: 3,
+    });
+    expect(prisma.task.count).toHaveBeenCalledWith({ where: whereOf(prisma) });
+  });
+
+  it('defaults to page 1 of 50', async () => {
+    const { service, prisma } = setupList(['project-1']);
+
+    await expect(service.list(user, {})).resolves.toMatchObject({
+      page: 1,
+      pageSize: 50,
+    });
+    expect(prisma.task.findMany.mock.calls[0][0]).toMatchObject({ skip: 0, take: 50 });
+  });
+
+  it('limits a member to their projects and hides deleted tasks and projects', async () => {
+    const { service, prisma } = setupList(['project-1', 'project-2']);
+
+    await service.list(user, {});
+
+    expect(whereOf(prisma)).toMatchObject({
+      deletedAt: null,
+      project: { deletedAt: null },
+    });
+    expect(whereOf(prisma).AND).toEqual([
+      { projectId: { in: ['project-1', 'project-2'] } },
+      {},
+    ]);
+  });
+
+  it('puts no project limit on an admin', async () => {
+    const { service, prisma } = setupList('all');
+
+    await service.list(user, {});
+
+    expect(whereOf(prisma)).toMatchObject({
+      deletedAt: null,
+      project: { deletedAt: null },
+    });
+    expect(whereOf(prisma).projectId).toBeUndefined();
+  });
+
+  it('returns nothing, and asks the database nothing, for a user with no projects', async () => {
+    const { service, prisma } = setupList([]);
+
+    await expect(service.list(user, { page: 2 })).resolves.toEqual({
+      items: [],
+      total: 0,
+      page: 2,
+      pageSize: 50,
+    });
+    expect(prisma.task.findMany).not.toHaveBeenCalled();
+    expect(prisma.task.count).not.toHaveBeenCalled();
+  });
+
+  it('returns nothing for a projectId the caller cannot read', async () => {
+    const { service, prisma } = setupList(['project-1']);
+
+    const page = await service.list(user, { projectId: 'project-9' });
+
+    expect(page).toMatchObject({ items: [], total: 0 });
+    expect(prisma.task.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin filter on any project', async () => {
+    const { service, prisma } = setupList('all');
+
+    await service.list(user, { projectId: 'project-9' });
+
+    expect(whereOf(prisma).AND).toEqual([{}, { projectId: 'project-9' }]);
+  });
+
+  it('narrows to the project asked for when the caller can read it', async () => {
+    const { service, prisma } = setupList(['project-1', 'project-2']);
+
+    await service.list(user, { projectId: 'project-2' });
+
+    // The readable limit stays; the filter is added beside it, never in its place.
+    expect(whereOf(prisma).AND).toEqual([
+      { projectId: { in: ['project-1', 'project-2'] } },
+      { projectId: 'project-2' },
+    ]);
+  });
+
+  it('escapes % _ and \\ in a search, so they match themselves', async () => {
+    const { service, prisma } = setupList('all');
+
+    await service.list(user, { q: '100%_a\\b' });
+
+    expect(whereOf(prisma).OR[0]).toEqual({
+      title: { contains: '100\\%\\_a\\\\b', mode: 'insensitive' },
+    });
+  });
+
+  it('turns the filters into conditions', async () => {
+    const { service, prisma } = setupList('all');
+
+    await service.list(user, {
+      listId: 'l',
+      assigneeId: 'a',
+      reviewerId: 'r',
+      statusId: 's',
+      taskTypeId: 't',
+      dueBefore: '2026-12-31',
+      q: 'Report',
+    });
+
+    expect(whereOf(prisma)).toMatchObject({
+      listId: 'l',
+      assigneeId: 'a',
+      reviewerId: 'r',
+      statusId: 's',
+      taskTypeId: 't',
+      dueDate: { lte: new Date('2026-12-31') },
+      OR: [
+        { title: { contains: 'Report', mode: 'insensitive' } },
+        { description: { contains: 'Report', mode: 'insensitive' } },
+      ],
+    });
+  });
+});

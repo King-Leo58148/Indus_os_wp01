@@ -15,16 +15,27 @@ import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
-import { CreateTaskDto, TaskActivityDto, TaskResponseDto } from './dto/tasks.dto';
+import {
+  CreateTaskDto,
+  ListTasksQueryDto,
+  TaskActivityDto,
+  TaskPageDto,
+  TaskResponseDto,
+} from './dto/tasks.dto';
 
 const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
+const DEFAULT_PAGE_SIZE = 50;
 
 export interface CreateTaskOptions {
   idempotencyKey?: string;
   sourceIp?: string;
 }
+
+// Prisma's `contains` passes % and _ to PostgreSQL as wildcards. Escape them, so
+// a search for "100%" finds "100%" and nothing else.
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
@@ -161,6 +172,56 @@ export class TasksService {
       response.recentActivity = events.map(toActivity);
     }
     return response;
+  }
+
+  /** Tasks in the projects the caller may read. Anywhere else, there are none. */
+  async list(user: AuthenticatedUser, query: ListTasksQueryDto): Promise<TaskPageDto> {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
+
+    const readable = await this.access.readableProjectIds(user);
+    const nothing = { items: [], total: 0, page, pageSize };
+    if (readable !== 'all') {
+      if (readable.length === 0) return nothing;
+      // A project the caller cannot read is not an error: it has no tasks for them.
+      if (query.projectId && !readable.includes(query.projectId)) return nothing;
+    }
+
+    const where: Prisma.TaskWhereInput = {
+      deletedAt: null,
+      project: { deletedAt: null },
+      // Both conditions apply (AND). The projectId filter only narrows what the
+      // caller may read; it can never stand in for it, whatever happens above.
+      AND: [
+        readable === 'all' ? {} : { projectId: { in: readable } },
+        query.projectId ? { projectId: query.projectId } : {},
+      ],
+      listId: query.listId,
+      assigneeId: query.assigneeId,
+      reviewerId: query.reviewerId,
+      statusId: query.statusId,
+      taskTypeId: query.taskTypeId,
+      // A task with no due date never matches.
+      dueDate: query.dueBefore ? { lte: new Date(query.dueBefore) } : undefined,
+      OR: query.q
+        ? [
+            { title: { contains: escapeLike(query.q), mode: 'insensitive' } },
+            { description: { contains: escapeLike(query.q), mode: 'insensitive' } },
+          ]
+        : undefined,
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.task.findMany({
+        where,
+        include: { status: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.task.count({ where }),
+    ]);
+    return { items: rows.map(toResponse), total, page, pageSize };
   }
 
   private async replay(

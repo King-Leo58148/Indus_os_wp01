@@ -24,7 +24,13 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
-import { CreateTaskDto, GetTaskQueryDto, TaskResponseDto } from './dto/tasks.dto';
+import {
+  CreateTaskDto,
+  GetTaskQueryDto,
+  ListTasksQueryDto,
+  TaskPageDto,
+  TaskResponseDto,
+} from './dto/tasks.dto';
 import { TasksService } from './tasks.service';
 
 // No @RequirePermissions here: what a user may do depends on the project, so
@@ -57,6 +63,21 @@ export class TasksController {
       idempotencyKey,
       sourceIp: req.ip,
     });
+  }
+
+  @Get()
+  @ApiOperation({
+    summary: 'List tasks (task.read)',
+    description:
+      'Only tasks in projects the caller belongs to; admins see all. A project the caller cannot see gives an empty list.',
+  })
+  @ApiOkResponse({ type: TaskPageDto })
+  @ApiBadRequestResponse({ description: 'Invalid filter or paging' })
+  list(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Query() query: ListTasksQueryDto,
+  ) {
+    return this.tasksService.list(req.user, query);
   }
 
   @Get(':id')

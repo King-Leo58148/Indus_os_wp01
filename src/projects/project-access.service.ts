@@ -76,6 +76,28 @@ export class ProjectAccessService {
   }
 
   /**
+   * The projects whose tasks the user may read: 'all' for an admin, otherwise the
+   * IDs of the projects where they hold task.read. Deleted projects are left out
+   * of the IDs; the caller must also exclude them when the answer is 'all'.
+   */
+  async readableProjectIds(user: AccessUser): Promise<'all' | string[]> {
+    if (user.roles.includes(ADMIN_ROLE)) return 'all';
+    const memberships = await this.prisma.projectMember.findMany({
+      where: { userId: user.userId, project: { deletedAt: null } },
+      select: { projectId: true },
+    });
+    const resolved = await Promise.all(
+      memberships.map(async ({ projectId }) => ({
+        projectId,
+        access: await this.resolve(user, projectId),
+      })),
+    );
+    return resolved
+      .filter(({ access }) => access.permissions.has('task.read'))
+      .map(({ projectId }) => projectId);
+  }
+
+  /**
    * Whether someone other than the caller may be an assignee or reviewer. Their
    * organization roles are read here, as no interface provides them.
    */

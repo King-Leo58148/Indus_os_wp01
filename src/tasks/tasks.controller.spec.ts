@@ -1,7 +1,7 @@
 import { TasksController } from './tasks.controller';
 
 describe('TasksController', () => {
-  const service = { create: jest.fn(), findOne: jest.fn() };
+  const service = { create: jest.fn(), findOne: jest.fn(), list: jest.fn() };
   const controller = new TasksController(service as never);
   const user = { userId: 'user-1' };
   const req = { user, ip: '127.0.0.1' } as never;
@@ -27,5 +27,13 @@ describe('TasksController', () => {
       [user, 'task-1', false],
       [user, 'task-1', true],
     ]);
+  });
+
+  it('list passes the user and the query on', async () => {
+    const query = { projectId: 'project-1', page: 2 } as never;
+
+    await controller.list(req, query);
+
+    expect(service.list).toHaveBeenCalledWith(user, query);
   });
 });
