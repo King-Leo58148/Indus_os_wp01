@@ -8,7 +8,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ActivityEvent, Prisma, Status, Task, TaskPriority } from '@prisma/client';
+import { Prisma, TaskPriority } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
@@ -18,10 +18,10 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
   CreateTaskDto,
   ListTasksQueryDto,
-  TaskActivityDto,
   TaskPageDto,
   TaskResponseDto,
 } from './dto/tasks.dto';
+import { toActivity, toResponse } from './task.mapper';
 
 const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
@@ -53,46 +53,6 @@ function decodeCursor(cursor: string): string {
     // Falls through to the error below.
   }
   throw new BadRequestException('Invalid cursor');
-}
-
-const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
-
-function toResponse(task: Task & { status: Status }): TaskResponseDto {
-  return {
-    id: task.id,
-    projectId: task.projectId,
-    listId: task.listId,
-    parentTaskId: task.parentTaskId,
-    taskTypeId: task.taskTypeId,
-    title: task.title,
-    description: task.description,
-    status: {
-      id: task.status.id,
-      name: task.status.name,
-      category: task.status.category,
-    },
-    priority: task.priority,
-    assigneeId: task.assigneeId,
-    reviewerId: task.reviewerId,
-    createdBy: task.createdBy,
-    startDate: day(task.startDate),
-    dueDate: day(task.dueDate),
-    version: task.version,
-    createdAt: task.createdAt.toISOString(),
-    updatedAt: task.updatedAt.toISOString(),
-  };
-}
-
-function toActivity(event: ActivityEvent): TaskActivityDto {
-  return {
-    id: Number(event.id),
-    eventType: event.eventType,
-    actorId: event.actorId,
-    before: event.beforeJson,
-    after: event.afterJson,
-    metadata: event.metadata,
-    createdAt: event.createdAt.toISOString(),
-  };
 }
 
 // The same details give the same hash, whatever order the fields arrive in.

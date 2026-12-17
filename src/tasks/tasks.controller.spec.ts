@@ -2,7 +2,8 @@ import { TasksController } from './tasks.controller';
 
 describe('TasksController', () => {
   const service = { create: jest.fn(), findOne: jest.fn(), list: jest.fn() };
-  const controller = new TasksController(service as never);
+  const transitions = { transition: jest.fn() };
+  const controller = new TasksController(service as never, transitions as never);
   const user = { userId: 'user-1' };
   const req = { user, ip: '127.0.0.1' } as never;
 
@@ -35,5 +36,17 @@ describe('TasksController', () => {
     await controller.list(req, query);
 
     expect(service.list).toHaveBeenCalledWith(user, query);
+  });
+
+  it('transition passes the user, id, body, headers and address on', async () => {
+    const dto = { statusId: 'status-2' } as never;
+
+    await controller.transition(req, 'task-1', dto, '3', 'key-1');
+
+    expect(transitions.transition).toHaveBeenCalledWith(user, 'task-1', dto, {
+      ifMatch: '3',
+      idempotencyKey: 'key-1',
+      sourceIp: '127.0.0.1',
+    });
   });
 });
