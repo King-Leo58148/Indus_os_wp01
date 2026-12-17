@@ -32,7 +32,9 @@ export class WebhookDispatcherService implements OnModuleInit {
 
   private async handle(eventName: DomainEventName, event: DomainEvent): Promise<void> {
     const webhooks = await this.webhooksService.findActiveSubscribers(eventName);
-    await Promise.allSettled(webhooks.map((webhook) => this.deliver(webhook, eventName, event)));
+    await Promise.allSettled(
+      webhooks.map((webhook) => this.deliver(webhook, eventName, event)),
+    );
   }
 
   private async deliver(
@@ -73,7 +75,8 @@ export class WebhookDispatcherService implements OnModuleInit {
       response = (await res.text().catch(() => '')).slice(0, 2000);
       success = res.ok;
     } catch (err) {
-      response = err instanceof Error ? err.message.slice(0, 2000) : 'Unknown delivery error';
+      response =
+        err instanceof Error ? err.message.slice(0, 2000) : 'Unknown delivery error';
       this.logger.warn(
         `Webhook delivery failed for ${webhook.id} (${eventName}): ${response}`,
       );

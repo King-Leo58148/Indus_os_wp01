@@ -82,7 +82,9 @@ export class WebhooksService {
   }
 
   private async findActiveOrThrow(id: string): Promise<Webhook> {
-    const webhook = await this.prisma.webhook.findFirst({ where: { id, deletedAt: null } });
+    const webhook = await this.prisma.webhook.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!webhook) {
       throw new NotFoundException('Webhook not found');
     }
@@ -91,7 +93,9 @@ export class WebhooksService {
 
   // Single-org deployment today — see DepartmentsService for the same note.
   private async resolveOrgId(): Promise<string> {
-    const organization = await this.prisma.organization.findFirst({ orderBy: { createdAt: 'asc' } });
+    const organization = await this.prisma.organization.findFirst({
+      orderBy: { createdAt: 'asc' },
+    });
     if (!organization) {
       throw new InternalServerErrorException(
         'No organization configured — run prisma/seed-tasks.ts before using this endpoint',

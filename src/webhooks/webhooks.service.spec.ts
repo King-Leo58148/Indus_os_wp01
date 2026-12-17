@@ -4,7 +4,12 @@ import { WebhooksService } from './webhooks.service';
 describe('WebhooksService', () => {
   const mockPrisma = {
     organization: { findFirst: jest.fn() },
-    webhook: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    webhook: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      update: jest.fn(),
+    },
     webhookDelivery: { create: jest.fn() },
   };
   let service: WebhooksService;
@@ -17,12 +22,21 @@ describe('WebhooksService', () => {
   describe('create', () => {
     it('creates a webhook with a generated secret under the organization', async () => {
       mockPrisma.organization.findFirst.mockResolvedValue({ id: 'org-1' });
-      mockPrisma.webhook.create.mockImplementation(({ data }) => Promise.resolve({ id: 'hook-1', ...data }));
+      mockPrisma.webhook.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'hook-1', ...data }),
+      );
 
-      const result = await service.create({ url: 'https://example.com/hook', events: ['task.assigned'] });
+      const result = await service.create({
+        url: 'https://example.com/hook',
+        events: ['task.assigned'],
+      });
 
       expect(mockPrisma.webhook.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ orgId: 'org-1', url: 'https://example.com/hook', events: ['task.assigned'] }),
+        data: expect.objectContaining({
+          orgId: 'org-1',
+          url: 'https://example.com/hook',
+          events: ['task.assigned'],
+        }),
       });
       expect(result.secret).toEqual(expect.any(String));
       expect(result.secret.length).toBeGreaterThanOrEqual(32);
@@ -40,12 +54,19 @@ describe('WebhooksService', () => {
   describe('findAll', () => {
     it('redacts the secret from every row', async () => {
       mockPrisma.webhook.findMany.mockResolvedValue([
-        { id: 'hook-1', url: 'https://example.com', secret: 'top-secret', events: ['task.assigned'] },
+        {
+          id: 'hook-1',
+          url: 'https://example.com',
+          secret: 'top-secret',
+          events: ['task.assigned'],
+        },
       ]);
 
       const result = await service.findAll();
 
-      expect(result).toEqual([{ id: 'hook-1', url: 'https://example.com', events: ['task.assigned'] }]);
+      expect(result).toEqual([
+        { id: 'hook-1', url: 'https://example.com', events: ['task.assigned'] },
+      ]);
       expect(JSON.stringify(result)).not.toContain('top-secret');
     });
   });
@@ -54,13 +75,19 @@ describe('WebhooksService', () => {
     it('throws 404 for a missing or soft-deleted webhook', async () => {
       mockPrisma.webhook.findFirst.mockResolvedValue(null);
 
-      await expect(service.update('missing', { active: false })).rejects.toThrow(NotFoundException);
+      await expect(service.update('missing', { active: false })).rejects.toThrow(
+        NotFoundException,
+      );
       expect(mockPrisma.webhook.update).not.toHaveBeenCalled();
     });
 
     it('updates and redacts the secret', async () => {
       mockPrisma.webhook.findFirst.mockResolvedValue({ id: 'hook-1' });
-      mockPrisma.webhook.update.mockResolvedValue({ id: 'hook-1', active: false, secret: 'top-secret' });
+      mockPrisma.webhook.update.mockResolvedValue({
+        id: 'hook-1',
+        active: false,
+        secret: 'top-secret',
+      });
 
       const result = await service.update('hook-1', { active: false });
 

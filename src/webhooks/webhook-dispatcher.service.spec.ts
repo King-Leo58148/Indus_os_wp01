@@ -6,9 +6,11 @@ import { WEBHOOK_EVENT_NAMES } from './dto/webhooks.dto';
 describe('WebhookDispatcherService', () => {
   const subscribedHandlers = new Map<string, (event: DomainEvent) => Promise<void>>();
   const mockEventBus = {
-    subscribe: jest.fn((eventName: string, handler: (event: DomainEvent) => Promise<void>) => {
-      subscribedHandlers.set(eventName, handler);
-    }),
+    subscribe: jest.fn(
+      (eventName: string, handler: (event: DomainEvent) => Promise<void>) => {
+        subscribedHandlers.set(eventName, handler);
+      },
+    ),
   };
   const mockWebhooksService = {
     findActiveSubscribers: jest.fn(),
@@ -30,7 +32,10 @@ describe('WebhookDispatcherService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     subscribedHandlers.clear();
-    dispatcher = new WebhookDispatcherService(mockEventBus as never, mockWebhooksService as never);
+    dispatcher = new WebhookDispatcherService(
+      mockEventBus as never,
+      mockWebhooksService as never,
+    );
     fetchSpy = jest.spyOn(global, 'fetch');
   });
 
@@ -50,12 +55,18 @@ describe('WebhookDispatcherService', () => {
   it('delivers a correctly signed POST to each active subscriber and records success', async () => {
     const webhook = { id: 'hook-1', url: 'https://example.com/hook', secret: 'shh' };
     mockWebhooksService.findActiveSubscribers.mockResolvedValue([webhook]);
-    fetchSpy.mockResolvedValue({ ok: true, status: 200, text: () => Promise.resolve('ok') } as Response);
+    fetchSpy.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve('ok'),
+    } as Response);
 
     dispatcher.onModuleInit();
     await subscribedHandlers.get('task.assigned')!(sampleEvent);
 
-    expect(mockWebhooksService.findActiveSubscribers).toHaveBeenCalledWith('task.assigned');
+    expect(mockWebhooksService.findActiveSubscribers).toHaveBeenCalledWith(
+      'task.assigned',
+    );
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe(webhook.url);
@@ -69,7 +80,12 @@ describe('WebhookDispatcherService', () => {
     expect(headers['X-Indus-Signature']).toBe(`sha256=${expectedSignature}`);
 
     expect(mockWebhooksService.recordDelivery).toHaveBeenCalledWith(
-      expect.objectContaining({ webhookId: 'hook-1', eventType: 'task.assigned', statusCode: 200, success: true }),
+      expect.objectContaining({
+        webhookId: 'hook-1',
+        eventType: 'task.assigned',
+        statusCode: 200,
+        success: true,
+      }),
     );
   });
 
@@ -82,7 +98,12 @@ describe('WebhookDispatcherService', () => {
     await subscribedHandlers.get('task.assigned')!(sampleEvent);
 
     expect(mockWebhooksService.recordDelivery).toHaveBeenCalledWith(
-      expect.objectContaining({ webhookId: 'hook-1', statusCode: null, success: false, response: 'ECONNREFUSED' }),
+      expect.objectContaining({
+        webhookId: 'hook-1',
+        statusCode: null,
+        success: false,
+        response: 'ECONNREFUSED',
+      }),
     );
   });
 
