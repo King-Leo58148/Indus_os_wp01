@@ -19,6 +19,7 @@ import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
 import { SearchModule } from './search/search.module';
 import { StorageModule } from './storage/storage.module';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
@@ -49,6 +50,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     SearchModule,
     CommunicationModule,
     ProjectsModule,
+    TasksModule,
     WebhooksModule,
   ],
   controllers: [HealthController],

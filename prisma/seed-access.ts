@@ -31,10 +31,11 @@ export const ACCESS_ROLES = [
 ];
 
 export async function seedAccess(prisma: PrismaClient): Promise<void> {
-  // Same Neon-pooled-connection timeout issue as seed-tasks.ts — bumped,
-  // not otherwise touched.
   await prisma.$transaction(
     async (tx) => {
+      // Two runs at once would race on the upserts, so the second waits.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tasks-access-seed'))`;
+
       for (const role of ACCESS_ROLES) {
         await tx.role.upsert({
           where: { name: role.name },
@@ -79,7 +80,7 @@ export async function seedAccess(prisma: PrismaClient): Promise<void> {
         });
       }
     },
-    { timeout: 15_000 },
+    { timeout: 30_000 },
   );
 }
 

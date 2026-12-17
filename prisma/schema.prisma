@@ -443,6 +443,7 @@ model Organization {
   projects    Project[]
   taskTypes   TaskType[]
   workflows   Workflow[]
+  tasks       Task[]
   departments Department[]
   webhooks    Webhook[]
 
@@ -512,6 +513,7 @@ model Project {
   organization Organization    @relation(fields: [orgId], references: [id], onDelete: Restrict)
   members      ProjectMember[]
   taskLists    TaskList[]
+  tasks        Task[]
 
   @@unique([orgId, key])
   @@map("projects")
@@ -538,6 +540,7 @@ model TaskList {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   Task[]
 
   @@index([projectId])
   @@map("task_lists")
@@ -551,6 +554,7 @@ model TaskType {
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
   workflows    Workflow[]
+  tasks        Task[]
 
   @@unique([orgId, code])
   @@map("task_types")
@@ -583,7 +587,91 @@ model Status {
   isReview   Boolean        @default(false) @map("is_review")
 
   workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  tasks    Task[]
 
   @@unique([workflowId, name])
   @@map("statuses")
+}
+
+// Developer 2: tasks, their history and repeated requests (PR 2.1).
+
+enum TaskPriority {
+  URGENT @map("urgent")
+  HIGH   @map("high")
+  NORMAL @map("normal")
+  LOW    @map("low")
+  NONE   @map("none")
+}
+
+model Task {
+  id           String       @id @default(uuid()) @db.Uuid
+  orgId        String       @map("org_id") @db.Uuid
+  projectId    String       @map("project_id") @db.Uuid
+  listId       String       @map("list_id") @db.Uuid
+  parentTaskId String?      @map("parent_task_id") @db.Uuid
+  taskTypeId   String?      @map("task_type_id") @db.Uuid
+  statusId     String       @map("status_id") @db.Uuid
+  title        String
+  description  String?
+  priority     TaskPriority @default(NONE)
+  assigneeId   String?      @map("assignee_id") @db.Uuid
+  reviewerId   String?      @map("reviewer_id") @db.Uuid
+  createdBy    String       @map("created_by") @db.Uuid
+  startDate    DateTime?    @map("start_date") @db.Date
+  dueDate      DateTime?    @map("due_date") @db.Date
+  completedAt  DateTime?    @map("completed_at") @db.Timestamptz(6)
+  cancelledAt  DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason String?      @map("cancel_reason")
+  reopenCount  Int          @default(0) @map("reopen_count")
+  version      Int          @default(1)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  list         TaskList     @relation(fields: [listId], references: [id], onDelete: Restrict)
+  taskType     TaskType?    @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  status       Status       @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  parent       Task?        @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks     Task[]       @relation("Subtasks")
+
+  @@index([projectId])
+  @@index([listId])
+  @@index([assigneeId])
+  @@index([reviewerId])
+  @@index([statusId])
+  @@index([parentTaskId])
+  @@map("tasks")
+}
+
+// Append-only: nothing updates or deletes these rows.
+model ActivityEvent {
+  id         BigInt   @id @default(autoincrement())
+  orgId      String   @map("org_id") @db.Uuid
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  eventType  String   @map("event_type")
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("activity_events")
+}
+
+// One row per Idempotency-Key a user has sent, with the reply to repeat.
+model IdempotencyKey {
+  userId       String   @map("user_id") @db.Uuid
+  endpoint     String
+  key          String
+  requestHash  String   @map("request_hash")
+  responseBody Json     @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([userId, endpoint, key])
+  @@map("idempotency_keys")
 }

@@ -37,16 +37,13 @@ describe('Project access (e2e)', () => {
 
   beforeAll(async () => {
     // Developer 1's seed normally creates these two.
-    for (const [name, isPrivileged] of [
-      ['SUPER_ADMIN', true],
-      ['EMPLOYEE', false],
-    ] as const) {
-      await prisma.role.upsert({
-        where: { name },
-        update: {},
-        create: { name, isPrivileged, isSystem: true },
-      });
-    }
+    await prisma.role.createMany({
+      data: [
+        { name: 'SUPER_ADMIN', isPrivileged: true, isSystem: true },
+        { name: 'EMPLOYEE', isSystem: true },
+      ],
+      skipDuplicates: true,
+    });
     await seedAccess(prisma);
 
     ({ id: orgId } = await prisma.organization.create({

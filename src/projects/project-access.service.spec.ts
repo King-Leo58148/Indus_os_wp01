@@ -104,6 +104,34 @@ describe('ProjectAccessService', () => {
   });
 });
 
+describe('ProjectAccessService.assignmentBlock', () => {
+  const block = (membership: ProjectMemberRole | null, ...roles: string[]) => {
+    const prisma = {
+      projectMember: {
+        findUnique: jest.fn().mockResolvedValue(membership ? { role: membership } : null),
+      },
+      userRole: {
+        findMany: jest.fn().mockResolvedValue(roles.map((name) => ({ role: { name } }))),
+      },
+    };
+    const service = new ProjectAccessService(prisma as unknown as PrismaService);
+    return service.assignmentBlock('user-2', 'p1');
+  };
+
+  it.each([
+    ['a member', ProjectMemberRole.MEMBER, ['EMPLOYEE'], null],
+    ['a project admin', ProjectMemberRole.ADMIN, ['MANAGER'], null],
+    ['someone outside the project', null, ['EMPLOYEE'], 'NOT_MEMBER'],
+    ['an admin outside the project', null, ['SUPER_ADMIN'], 'NOT_MEMBER'],
+    ['a project viewer', ProjectMemberRole.VIEWER, ['EMPLOYEE'], 'VIEWER'],
+    ['an organization viewer', ProjectMemberRole.MEMBER, ['VIEWER'], 'VIEWER'],
+    ['a viewer and employee', ProjectMemberRole.ADMIN, ['VIEWER', 'EMPLOYEE'], 'VIEWER'],
+    ['an admin listed as viewer', ProjectMemberRole.VIEWER, ['SUPER_ADMIN'], null],
+  ])('answers for %s', async (_name, membership, roles, expected) => {
+    await expect(block(membership, ...roles)).resolves.toBe(expected);
+  });
+});
+
 describe('project permissions', () => {
   it('gives the VIEWER role exactly the read permissions', () => {
     const viewer = PERMISSIONS.filter(([, , roles]) =>
