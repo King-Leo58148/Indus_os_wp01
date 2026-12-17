@@ -7,7 +7,8 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { parseIfMatch, TaskTransitionsService } from './task-transitions.service';
+import { parseIfMatch } from './task-concurrency';
+import { TaskTransitionsService } from './task-transitions.service';
 
 const now = new Date('2026-12-17T08:00:00Z');
 const inProgress = { id: 's-progress', name: 'In Progress', workflowId: 'w1' };

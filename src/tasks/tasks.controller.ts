@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -35,7 +36,9 @@ import {
   TaskPageDto,
   TaskResponseDto,
   TransitionTaskDto,
+  UpdateTaskDto,
 } from './dto/tasks.dto';
+import { TaskUpdatesService } from './task-updates.service';
 import { TaskTransitionsService } from './task-transitions.service';
 import { TasksService } from './tasks.service';
 
@@ -48,6 +51,7 @@ export class TasksController {
   constructor(
     private readonly tasksService: TasksService,
     private readonly transitions: TaskTransitionsService,
+    private readonly updates: TaskUpdatesService,
   ) {}
 
   @Post()
@@ -100,6 +104,35 @@ export class TasksController {
     @Query() query: GetTaskQueryDto,
   ) {
     return this.tasksService.findOne(req.user, id, query.include === 'recentActivity');
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Update a task’s fields (task.update)',
+    description:
+      'Changing the assignee also needs task.assign, and moving to another list needs task.move.list. The reviewer and the status cannot be changed here: reviewerId and statusId are refused with 422.',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiOkResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid input, or nothing to change' })
+  @ApiForbiddenResponse({ description: 'Not allowed in this project' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({ description: 'version_conflict (stale If-Match)' })
+  @ApiUnprocessableEntityResponse({
+    description: 'reviewerId or statusId sent, or the reviewer is the assignee',
+  })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  update(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTaskDto,
+    @Headers('if-match') ifMatch?: string,
+  ) {
+    return this.updates.update(req.user, id, dto, { ifMatch, sourceIp: req.ip });
   }
 
   @Post(':id/transitions')

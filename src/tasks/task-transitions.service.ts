@@ -1,8 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
-  HttpStatus,
   ForbiddenException,
   Inject,
   Injectable,
@@ -19,6 +17,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { ALL_PERMISSIONS, ProjectPermission } from '../projects/project-permissions';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { ReasonDto, TaskResponseDto, TransitionTaskDto } from './dto/tasks.dto';
+import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
 import { toResponse } from './task.mapper';
 
 const MAX_KEY_LENGTH = 100;
@@ -59,27 +58,6 @@ export interface TransitionOptions {
   ifMatch?: string;
   idempotencyKey?: string;
   sourceIp?: string;
-}
-
-const conflict = (error: string, message: string) =>
-  new ConflictException({ error, message });
-
-/** The version in an If-Match header: 3, "3" or W/"3". */
-export function parseIfMatch(header: string | undefined): number {
-  if (header === undefined || header.trim() === '') {
-    throw new HttpException(
-      {
-        error: 'precondition_required',
-        message: 'If-Match is required: send the task version you last read',
-      },
-      HttpStatus.PRECONDITION_REQUIRED,
-    );
-  }
-  const match = /^(?:W\/)?(?:"(\d{1,9})"|(\d{1,9}))$/.exec(header.trim());
-  if (!match) {
-    throw new BadRequestException('If-Match must be the task version, for example 3');
-  }
-  return Number(match[1] ?? match[2]);
 }
 
 /**
@@ -181,7 +159,7 @@ export class TaskTransitionsService {
     }
 
     if (task.version !== version) {
-      throw this.stale(task.version);
+      throw staleVersion(task.version);
     }
 
     const { rule, target } = await this.findRule(kind, task, dto.statusId);
@@ -323,7 +301,7 @@ export class TaskTransitionsService {
         },
       });
       if (changed.count !== 1) {
-        throw this.stale();
+        throw staleVersion();
       }
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
@@ -357,15 +335,6 @@ export class TaskTransitionsService {
       }
       return response;
     });
-  }
-
-  private stale(current?: number) {
-    return conflict(
-      'version_conflict',
-      current === undefined
-        ? 'The task changed since you read it. Read it again and retry'
-        : `The task is at version ${current}. Read it again and retry`,
-    );
   }
 
   private async replay(

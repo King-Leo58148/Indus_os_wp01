@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StatusCategory, TaskPriority } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -11,6 +11,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  ValidateIf,
   Max,
   MaxLength,
   Min,
@@ -71,6 +72,90 @@ export class CreateTaskDto {
   @Matches(DATE_ONLY, { message: 'dueDate must be a date as YYYY-MM-DD' })
   @IsISO8601({ strict: true })
   dueDate?: string;
+}
+
+/**
+ * A change to a task. Every field is optional, but at least one must be given. A
+ * field set to null is cleared, except title and listId, which cannot be.
+ *
+ * reviewerId and statusId are declared only so they can be refused with 422
+ * rather than 400 (permissions matrix O-2 and O-4, tests T-20 and T-21): the
+ * reviewer has its own route and the status has its own routes. Both spellings
+ * are caught.
+ */
+export class UpdateTaskDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Needs task.move.list' })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  listId?: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  @IsOptional()
+  @IsString()
+  description?: string | null;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'A task must keep a type, so this cannot be null',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  taskTypeId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    type: String,
+    description: 'Needs task.assign. Null removes the assignee.',
+  })
+  @IsOptional()
+  @IsUUID()
+  assigneeId?: string | null;
+
+  @ApiPropertyOptional({
+    enum: TaskPriority,
+    nullable: true,
+    description: 'Null means none',
+  })
+  @IsOptional()
+  @IsEnum(TaskPriority)
+  priority?: TaskPriority | null;
+
+  @ApiPropertyOptional({ format: 'date', nullable: true, type: String })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'startDate must be a date as YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  startDate?: string | null;
+
+  @ApiPropertyOptional({ format: 'date', nullable: true, type: String })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'dueDate must be a date as YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  dueDate?: string | null;
+
+  @ApiHideProperty()
+  @IsOptional()
+  reviewerId?: unknown;
+
+  @ApiHideProperty()
+  @IsOptional()
+  reviewer_id?: unknown;
+
+  @ApiHideProperty()
+  @IsOptional()
+  statusId?: unknown;
+
+  @ApiHideProperty()
+  @IsOptional()
+  status_id?: unknown;
 }
 
 export class GetTaskQueryDto {
