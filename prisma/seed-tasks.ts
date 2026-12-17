@@ -110,7 +110,9 @@ export async function seedTasks(prisma: PrismaClient): Promise<void> {
   // The default 5s interactive-transaction timeout isn't enough over a
   // Neon pooled connection for this nested workflow+statuses create —
   // reproduced consistently (P2028) while testing unrelated work; bumped,
-  // not otherwise touched.
+  // not otherwise touched. Bumped again after adding transition-rule
+  // seeding to the same transaction: 16 sequential upserts pushed it past
+  // 15s too, reproduced consistently (P2028), not a one-off network blip.
   await prisma.$transaction(
     async (tx) => {
       const organization = await tx.organization.upsert({
@@ -152,7 +154,7 @@ export async function seedTasks(prisma: PrismaClient): Promise<void> {
       }
       await seedTransitionRules(tx, workflowId!);
     },
-    { timeout: 15_000 },
+    { timeout: 30_000 },
   );
 }
 
