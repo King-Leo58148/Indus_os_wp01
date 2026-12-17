@@ -15,17 +15,20 @@ import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
+import { ApprovalsService } from './approvals.service';
 import { conflict } from './task-concurrency';
 import { decodeCursor, encodeCursor } from './cursor';
 import {
   CancelReviewDto,
   CompleteReviewDto,
+  CompleteReviewResultDto,
   CreateReviewCommentDto,
   ListTaskReviewsQueryDto,
   ReviewCommentPageDto,
   ReviewCommentResponseDto,
   ReviewResponseDto,
 } from './dto/reviews.dto';
+import { ApprovalResponseDto } from './dto/approvals.dto';
 import { toReview, toReviewComment } from './review.mapper';
 
 const COMMENT_ENDPOINT = 'POST /reviews/{id}/comments';
@@ -38,7 +41,7 @@ export interface ReviewActionOptions {
 }
 
 type Loaded = Prisma.ReviewGetPayload<{
-  include: { task: { select: { id: true; orgId: true; projectId: true; title: true } } };
+  include: { task: { include: { status: true } } };
 }>;
 
 /** Complete, cancel and comment on a review. */
@@ -53,6 +56,7 @@ export class ReviewActionsService {
     private readonly auditWriter: IAuditWriter,
     @Inject(CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER)
     private readonly notifications: INotificationPublisher,
+    private readonly approvals: ApprovalsService,
   ) {}
 
   /**
@@ -65,7 +69,7 @@ export class ReviewActionsService {
     id: string,
     dto: CompleteReviewDto,
     { sourceIp }: ReviewActionOptions = {},
-  ): Promise<ReviewResponseDto> {
+  ): Promise<CompleteReviewResultDto> {
     const review = await this.load(id);
     const access = await this.access.resolve(user, review.task.projectId);
     if (!access.isAdmin && !access.permissions.has('review.complete')) {
@@ -76,7 +80,9 @@ export class ReviewActionsService {
       throw new ForbiddenException('Only the named reviewer can complete this review');
     }
     this.assertPending(review);
+    const handOff = await this.planHandOff(user, access, review, dto);
 
+    let approval: ApprovalResponseDto | null = null;
     const updated = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       // The status is checked again in the write: two completions cannot both win.
@@ -104,21 +110,38 @@ export class ReviewActionsService {
           metadata: { reviewId: id, override },
         },
       });
+      // The hand-off is part of this transaction: the outcome, the approval
+      // request and the move to Awaiting Approval are saved together or not at all.
+      if (handOff) {
+        approval = await this.approvals.handOff(tx, {
+          task: review.task,
+          requestedBy: user.userId,
+          reviewId: id,
+          ...handOff,
+        });
+      }
       return response;
     });
 
     await this.audit(user, override ? 'REVIEW_COMPLETED_OVERRIDE' : 'REVIEW_COMPLETED', {
       id,
       previous: { status: review.status },
-      next: { ...updated, override },
+      next: {
+        ...updated,
+        override,
+        approvalId: (approval as ApprovalResponseDto | null)?.id ?? null,
+      },
       sourceIp,
     });
+    if (approval) {
+      await this.approvals.afterRequest(user, review.task, approval, sourceIp);
+    }
     await this.notify(user, review.createdBy, {
       title: 'A review was completed',
       message: `The ${review.reviewType} review of "${review.task.title}" is ${updated.status}.`,
       referenceId: id,
     });
-    return updated;
+    return { ...updated, approval };
   }
 
   /**
@@ -319,12 +342,56 @@ export class ReviewActionsService {
     };
   }
 
+  /**
+   * Works out the hand-off, if the request asks for one, and refuses a bad one
+   * before anything is written. Needs a passing outcome, an approver and a
+   * deadline, and a task that is in review.
+   */
+  private async planHandOff(
+    user: AuthenticatedUser,
+    access: { isAdmin: boolean; permissions: ReadonlySet<string> },
+    review: Loaded,
+    dto: CompleteReviewDto,
+  ) {
+    if (!dto.approverId && !dto.approvalDueAt) return null;
+    if (!dto.approverId || !dto.approvalDueAt) {
+      throw new BadRequestException('approverId and approvalDueAt are needed together');
+    }
+    if (dto.status === ReviewStatus.FAILED) {
+      throw new BadRequestException('Only a passing review can be handed to an approver');
+    }
+    if (!access.isAdmin && !access.permissions.has('approval.request.create')) {
+      throw new ForbiddenException('Missing approval.request.create in this project');
+    }
+    const { task } = review;
+    if (!task.status.isReview) {
+      throw conflict(
+        'approval_not_allowed',
+        'A task can be handed to an approver only while it is in review',
+      );
+    }
+    const target = await this.prisma.status.findFirst({
+      where: { workflowId: task.status.workflowId, isApproval: true },
+    });
+    if (!target) {
+      throw conflict('approval_not_allowed', 'This workflow has no approval status');
+    }
+    const dueAt = this.approvals.checkDueAt(dto.approvalDueAt);
+    await this.approvals.checkApprover(task, user.userId, dto.approverId, [
+      review.reviewerId,
+    ]);
+    return {
+      approverId: dto.approverId,
+      dueAt,
+      approvalStatusId: target.id,
+      approvalStatusName: target.name,
+    };
+  }
+
   private async load(id: string): Promise<Loaded> {
     const review = await this.prisma.review.findFirst({
       where: { id, task: { deletedAt: null, project: { deletedAt: null } } },
-      include: {
-        task: { select: { id: true, orgId: true, projectId: true, title: true } },
-      },
+      include: { task: { include: { status: true } } },
     });
     if (!review) {
       throw new NotFoundException('Review not found');

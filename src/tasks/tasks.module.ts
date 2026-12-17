@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ProjectsModule } from '../projects/projects.module';
+import { ApprovalsController } from './approvals.controller';
+import { ApprovalsService } from './approvals.service';
 import { ReviewActionsService } from './review-actions.service';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
@@ -11,7 +13,7 @@ import { TasksService } from './tasks.service';
 
 @Module({
   imports: [ProjectsModule],
-  controllers: [TasksController, ReviewsController],
+  controllers: [TasksController, ReviewsController, ApprovalsController],
   providers: [
     TasksService,
     TaskTransitionsService,
@@ -19,6 +21,7 @@ import { TasksService } from './tasks.service';
     TaskReviewerService,
     ReviewsService,
     ReviewActionsService,
+    ApprovalsService,
   ],
 })
 export class TasksModule {}

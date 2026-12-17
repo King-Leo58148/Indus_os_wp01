@@ -634,14 +634,15 @@ model Task {
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
-  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  list         TaskList     @relation(fields: [listId], references: [id], onDelete: Restrict)
-  taskType     TaskType?    @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
-  status       Status       @relation(fields: [statusId], references: [id], onDelete: Restrict)
-  parent       Task?        @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
-  subtasks     Task[]       @relation("Subtasks")
+  organization Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  project      Project               @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  list         TaskList              @relation(fields: [listId], references: [id], onDelete: Restrict)
+  taskType     TaskType?             @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  status       Status                @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  parent       Task?                 @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks     Task[]                @relation("Subtasks")
   reviews      Review[]
+  approvals    TaskApprovalRequest[]
 
   @@index([projectId])
   @@index([listId])
@@ -764,4 +765,34 @@ model ReviewComment {
   @@index([reviewId, createdAt])
   @@index([parentId])
   @@map("review_comments")
+}
+
+// Approval requests (PR 7.1). Document 02 calls the table approval_requests; the
+// model is named TaskApprovalRequest because the code already has an
+// ApprovalDecision enum and a DocumentApproval model. Never deleted (Matrix O-7),
+// so the foreign key restricts. requested_by and approver_id have no foreign key
+// to users, as elsewhere in the tasks tables.
+enum TaskApprovalStatus {
+  PENDING           @map("pending")
+  APPROVED          @map("approved")
+  REJECTED          @map("rejected")
+  CHANGES_REQUESTED @map("changes_requested")
+  CANCELLED         @map("cancelled")
+}
+
+model TaskApprovalRequest {
+  id          String             @id @default(uuid()) @db.Uuid
+  taskId      String             @map("task_id") @db.Uuid
+  requestedBy String             @map("requested_by") @db.Uuid
+  approverId  String             @map("approver_id") @db.Uuid
+  status      TaskApprovalStatus @default(PENDING)
+  dueAt       DateTime?          @map("due_at") @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@index([approverId, status])
+  @@map("approval_requests")
 }

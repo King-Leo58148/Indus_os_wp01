@@ -29,6 +29,7 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
   CancelReviewDto,
   CompleteReviewDto,
+  CompleteReviewResultDto,
   CreateReviewCommentDto,
   CreateReviewDto,
   ListReviewsQueryDto,
@@ -125,9 +126,9 @@ export class ReviewsController {
   @ApiOperation({
     summary: 'Record the outcome of a review (review.complete)',
     description:
-      'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. Only the outcome is recorded: the task does not move.',
+      'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. With a passing outcome plus approverId and approvalDueAt, it also asks that manager for final approval and moves the task to Awaiting Approval (the task must be in review). Otherwise only the outcome is recorded.',
   })
-  @ApiOkResponse({ type: ReviewResponseDto })
+  @ApiOkResponse({ type: CompleteReviewResultDto })
   @ApiBadRequestResponse({ description: 'Invalid outcome or a missing summary' })
   @ApiForbiddenResponse({ description: 'Not the named reviewer, or no review.complete' })
   @ApiNotFoundResponse({ description: 'No such review' })

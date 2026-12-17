@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,6 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { ApprovalResponseDto } from './approvals.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -99,6 +101,32 @@ export class CompleteReviewDto {
   @IsNotEmpty()
   @MaxLength(5000)
   summary: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Hand-off: with a passing outcome and approvalDueAt, asks this manager for final approval and moves the task to Awaiting Approval. The task must be in review.',
+  })
+  @IsOptional()
+  @IsUUID()
+  approverId?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'The approval deadline, set by the reviewer. Needed with approverId.',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  approvalDueAt?: string;
+}
+
+export class CompleteReviewResultDto extends ReviewResponseDto {
+  @ApiProperty({
+    type: ApprovalResponseDto,
+    nullable: true,
+    description: 'The approval request made by the hand-off, if there was one',
+  })
+  approval: ApprovalResponseDto | null;
 }
 
 export class CancelReviewDto {
