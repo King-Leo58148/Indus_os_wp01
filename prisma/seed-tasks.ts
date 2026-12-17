@@ -26,40 +26,50 @@ export const DEFAULT_STATUSES = [
 ];
 
 export async function seedTasks(prisma: PrismaClient): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const organization = await tx.organization.upsert({
-      where: { slug: ORGANIZATION.slug },
-      update: {},
-      create: ORGANIZATION,
-    });
-    const orgId = organization.id;
-
-    for (const type of TASK_TYPES) {
-      await tx.taskType.upsert({
-        where: { orgId_code: { orgId, code: type.code } },
+  // The default 5s interactive-transaction timeout isn't enough over a
+  // Neon pooled connection for this nested workflow+statuses create —
+  // reproduced consistently (P2028) while testing unrelated work; bumped,
+  // not otherwise touched.
+  await prisma.$transaction(
+    async (tx) => {
+      const organization = await tx.organization.upsert({
+        where: { slug: ORGANIZATION.slug },
         update: {},
-        create: { orgId, ...type },
+        create: ORGANIZATION,
       });
-    }
+      const orgId = organization.id;
 
-    // An existing default workflow is left alone, so a rerun cannot add a
-    // second initial status next to one that was renamed or edited.
-    const existing = await tx.workflow.findFirst({
-      where: { orgId, isDefault: true, taskTypeId: null },
-    });
-    if (!existing) {
-      await tx.workflow.create({
-        data: {
-          orgId,
-          name: DEFAULT_WORKFLOW_NAME,
-          isDefault: true,
-          statuses: {
-            create: DEFAULT_STATUSES.map((status, position) => ({ ...status, position })),
-          },
-        },
+      for (const type of TASK_TYPES) {
+        await tx.taskType.upsert({
+          where: { orgId_code: { orgId, code: type.code } },
+          update: {},
+          create: { orgId, ...type },
+        });
+      }
+
+      // An existing default workflow is left alone, so a rerun cannot add a
+      // second initial status next to one that was renamed or edited.
+      const existing = await tx.workflow.findFirst({
+        where: { orgId, isDefault: true, taskTypeId: null },
       });
-    }
-  });
+      if (!existing) {
+        await tx.workflow.create({
+          data: {
+            orgId,
+            name: DEFAULT_WORKFLOW_NAME,
+            isDefault: true,
+            statuses: {
+              create: DEFAULT_STATUSES.map((status, position) => ({
+                ...status,
+                position,
+              })),
+            },
+          },
+        });
+      }
+    },
+    { timeout: 15_000 },
+  );
 }
 
 if (require.main === module) {
