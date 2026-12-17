@@ -1,0 +1,171 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { StatusCategory, TaskPriority } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import {
+  IsEnum,
+  IsIn,
+  IsISO8601,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+} from 'class-validator';
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+export class CreateTaskDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  projectId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  listId: string;
+
+  @ApiProperty({ maxLength: 200 })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  taskTypeId: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Needs task.assign' })
+  @IsOptional()
+  @IsUUID()
+  assigneeId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Must differ from the assignee' })
+  @IsOptional()
+  @IsUUID()
+  reviewerId?: string;
+
+  @ApiPropertyOptional({ enum: TaskPriority, default: TaskPriority.NONE })
+  @IsOptional()
+  @IsEnum(TaskPriority)
+  priority?: TaskPriority;
+
+  @ApiPropertyOptional({ format: 'date', example: '2026-03-15' })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'startDate must be a date as YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  startDate?: string;
+
+  @ApiPropertyOptional({ format: 'date', example: '2026-03-15' })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'dueDate must be a date as YYYY-MM-DD' })
+  @IsISO8601({ strict: true })
+  dueDate?: string;
+}
+
+export class GetTaskQueryDto {
+  @ApiPropertyOptional({
+    enum: ['recentActivity'],
+    description: 'Add the last 5 activity events',
+  })
+  @IsOptional()
+  @IsIn(['recentActivity'])
+  include?: 'recentActivity';
+}
+
+export class TaskStatusDto {
+  @ApiProperty({ format: 'uuid' })
+  id: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty({ enum: StatusCategory })
+  category: StatusCategory;
+}
+
+export class TaskActivityDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty({ example: 'task.created' })
+  eventType: string;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  actorId: string | null;
+
+  @ApiProperty({ nullable: true, type: Object })
+  before: unknown;
+
+  @ApiProperty({ nullable: true, type: Object })
+  after: unknown;
+
+  @ApiProperty({ nullable: true, type: Object })
+  metadata: unknown;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt: string;
+}
+
+export class TaskResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id: string;
+
+  @ApiProperty({ format: 'uuid' })
+  projectId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  listId: string;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  parentTaskId: string | null;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  taskTypeId: string | null;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  description: string | null;
+
+  @ApiProperty({ type: TaskStatusDto })
+  status: TaskStatusDto;
+
+  @ApiProperty({ enum: TaskPriority })
+  priority: TaskPriority;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  assigneeId: string | null;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  reviewerId: string | null;
+
+  @ApiProperty({ format: 'uuid' })
+  createdBy: string;
+
+  @ApiProperty({ format: 'date', nullable: true, type: String })
+  startDate: string | null;
+
+  @ApiProperty({ format: 'date', nullable: true, type: String })
+  dueDate: string | null;
+
+  @ApiProperty()
+  version: number;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt: string;
+
+  @ApiProperty({ format: 'date-time' })
+  updatedAt: string;
+
+  @ApiPropertyOptional({ type: [TaskActivityDto] })
+  recentActivity?: TaskActivityDto[];
+}
