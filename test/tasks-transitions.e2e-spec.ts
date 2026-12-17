@@ -656,10 +656,10 @@ describe('Tasks: status transitions (e2e)', () => {
   });
 
   describe('the seeded rules', () => {
-    const rulesOf = async (id: string) =>
+    const rulesOf = async (id: string, kind?: 'TRANSITION' | 'CANCEL' | 'REOPEN') =>
       (
         await prisma.transitionRule.findMany({
-          where: { workflowId: id },
+          where: { workflowId: id, ...(kind && { kind }) },
           include: { fromStatus: true, toStatus: true },
         })
       )
@@ -668,11 +668,11 @@ describe('Tasks: status transitions (e2e)', () => {
 
     it('are exactly the approved table, and nothing leads to Awaiting Approval', async () => {
       const rules = await prisma.transitionRule.findMany({
-        where: { workflowId },
+        where: { workflowId, kind: 'TRANSITION' },
         include: { toStatus: true },
       });
 
-      expect(await rulesOf(workflowId)).toEqual(
+      expect(await rulesOf(workflowId, 'TRANSITION')).toEqual(
         [
           'Not Started > In Progress',
           'In Progress > Not Started',
@@ -685,17 +685,43 @@ describe('Tasks: status transitions (e2e)', () => {
           'Awaiting Approval > Done',
         ].sort(),
       );
-      expect(rules.map((rule) => rule.toStatus.name)).not.toContain('Awaiting Approval');
-      expect(rules.every((rule) => rule.kind === 'TRANSITION')).toBe(true);
+      const everyRule = await prisma.transitionRule.findMany({
+        where: { workflowId },
+        include: { toStatus: true },
+      });
+      expect(everyRule.map((rule) => rule.toStatus.name)).not.toContain(
+        'Awaiting Approval',
+      );
       expect(
         rules.every((rule) => rule.requiredPermission === 'task.status.change'),
       ).toBe(true);
+      expect(rules.filter((rule) => rule.requiresReason)).toHaveLength(3);
+    });
+
+    it('hold the approved cancel and reopen rules, each needing a reason', async () => {
+      expect(await rulesOf(workflowId, 'CANCEL')).toEqual(
+        [
+          'Not Started > Cancelled',
+          'In Progress > Cancelled',
+          'In Review > Cancelled',
+          'QA > Cancelled',
+          'Awaiting Approval > Cancelled',
+        ].sort(),
+      );
+      expect(await rulesOf(workflowId, 'REOPEN')).toEqual(
+        ['Done > In Progress', 'Cancelled > Not Started'].sort(),
+      );
+      const others = await prisma.transitionRule.findMany({
+        where: { workflowId, kind: { in: ['CANCEL', 'REOPEN'] } },
+      });
+      expect(others.every((rule) => rule.requiresReason)).toBe(true);
       expect(
-        rules
-          .filter((rule) => rule.requiresReason)
-          .map((rule) => rule.toStatusId)
-          .sort(),
-      ).toHaveLength(3);
+        others.every((rule) =>
+          rule.kind === 'CANCEL'
+            ? rule.requiredPermission === 'task.cancel'
+            : rule.requiredPermission === 'task.reopen',
+        ),
+      ).toBe(true);
     });
 
     it('can be seeded again without adding, changing or removing anything', async () => {
@@ -774,7 +800,10 @@ describe('Tasks: status transitions (e2e)', () => {
       await seedTransitionRules(prisma, workflow.id);
 
       const rules = await rulesOf(workflow.id);
-      expect(rules).toHaveLength(DEFAULT_TRANSITIONS.length - 3);
+      const unaffected = DEFAULT_TRANSITIONS.filter(
+        (rule) => rule.from !== 'QA' && rule.to !== 'QA',
+      );
+      expect(rules).toHaveLength(unaffected.length);
       expect(rules.join()).not.toMatch(/QA|Testing/);
     });
 

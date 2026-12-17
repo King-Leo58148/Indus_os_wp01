@@ -169,6 +169,18 @@ export class TransitionTaskDto {
   reason?: string;
 }
 
+export class ReasonDto {
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Required. A missing or blank reason is refused with 422.',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
 export class TaskStatusDto {
   @ApiProperty({ format: 'uuid' })
   id: string;
@@ -245,6 +257,18 @@ export class TaskResponseDto {
 
   @ApiProperty({ format: 'date', nullable: true, type: String })
   dueDate: string | null;
+
+  @ApiProperty({ format: 'date-time', nullable: true, type: String })
+  completedAt: string | null;
+
+  @ApiProperty({ format: 'date-time', nullable: true, type: String })
+  cancelledAt: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  cancelReason: string | null;
+
+  @ApiProperty({ description: 'How many times the task has been reopened' })
+  reopenCount: number;
 
   @ApiProperty()
   version: number;

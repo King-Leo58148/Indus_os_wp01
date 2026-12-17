@@ -31,9 +31,23 @@ export const DEFAULT_STATUSES = [
 
 const CHANGE = 'task.status.change';
 
-// The temporary transition table (decisions file, PR 3.1; question N4). Awaiting
+// The temporary transition table (decisions file, PRs 3.1 and 3.2; question N4). Awaiting
 // Approval is not an entry point here: a task reaches it only when a review
 // passes. Entering a done status is also gated, and is refused for now.
+const rule = (
+  kind: TransitionKind,
+  from: string,
+  to: string,
+  requiresReason: boolean,
+  requiredPermission: string,
+) => ({ kind, from, to, requiresReason, requiredPermission });
+const move = (from: string, to: string, requiresReason = false) =>
+  rule(TransitionKind.TRANSITION, from, to, requiresReason, CHANGE);
+const cancel = (from: string) =>
+  rule(TransitionKind.CANCEL, from, 'Cancelled', true, 'task.cancel');
+const reopen = (from: string, to: string) =>
+  rule(TransitionKind.REOPEN, from, to, true, 'task.reopen');
+
 export const DEFAULT_TRANSITIONS: ReadonlyArray<{
   from: string;
   to: string;
@@ -41,22 +55,24 @@ export const DEFAULT_TRANSITIONS: ReadonlyArray<{
   requiredPermission: string;
   requiresReason: boolean;
 }> = [
-  ['Not Started', 'In Progress', false],
-  ['In Progress', 'Not Started', true],
-  ['In Progress', 'In Review', false],
-  ['In Review', 'In Progress', true],
-  ['In Review', 'QA', false],
-  ['QA', 'In Progress', true],
-  ['In Review', 'Done', false],
-  ['QA', 'Done', false],
-  ['Awaiting Approval', 'Done', false],
-].map(([from, to, requiresReason]) => ({
-  from: from as string,
-  to: to as string,
-  kind: TransitionKind.TRANSITION,
-  requiredPermission: CHANGE,
-  requiresReason: requiresReason as boolean,
-}));
+  move('Not Started', 'In Progress'),
+  move('In Progress', 'Not Started', true),
+  move('In Progress', 'In Review'),
+  move('In Review', 'In Progress', true),
+  move('In Review', 'QA'),
+  move('QA', 'In Progress', true),
+  move('In Review', 'Done'),
+  move('QA', 'Done'),
+  move('Awaiting Approval', 'Done'),
+  // Cancel and reopen have their own routes (PR 3.2), and always need a reason.
+  cancel('Not Started'),
+  cancel('In Progress'),
+  cancel('In Review'),
+  cancel('QA'),
+  cancel('Awaiting Approval'),
+  reopen('Done', 'In Progress'),
+  reopen('Cancelled', 'Not Started'),
+];
 
 /**
  * Adds the rules a workflow lacks. A rule that exists is left as it is, so a

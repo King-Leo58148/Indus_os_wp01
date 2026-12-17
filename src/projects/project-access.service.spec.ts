@@ -215,3 +215,53 @@ describe('ProjectAccessService.readableProjectIds', () => {
     await expect(service.readableProjectIds(user('EMPLOYEE'))).resolves.toEqual([]);
   });
 });
+
+describe('ProjectAccessService.isLead', () => {
+  function setupLead(role: ProjectMemberRole | null) {
+    const prisma = {
+      projectMember: {
+        findUnique: jest.fn().mockResolvedValue(role ? { role } : null),
+      },
+    };
+    return {
+      prisma,
+      service: new ProjectAccessService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it.each([['SUPER_ADMIN'], ['MANAGER']])(
+    'counts %s as a lead without a lookup',
+    async (role) => {
+      const { service, prisma } = setupLead(null);
+
+      await expect(service.isLead(user('EMPLOYEE', role), 'p1')).resolves.toBe(true);
+      expect(prisma.projectMember.findUnique).not.toHaveBeenCalled();
+    },
+  );
+
+  it('counts a project admin as a lead', async () => {
+    const { service } = setupLead(ProjectMemberRole.ADMIN);
+
+    await expect(service.isLead(user('EMPLOYEE'), 'p1')).resolves.toBe(true);
+  });
+
+  it.each([ProjectMemberRole.MEMBER, ProjectMemberRole.VIEWER, null])(
+    'does not count a project %s as a lead',
+    async (role) => {
+      const { service } = setupLead(role);
+
+      await expect(service.isLead(user('EMPLOYEE'), 'p1')).resolves.toBe(false);
+    },
+  );
+
+  it('looks the membership up for this user and project', async () => {
+    const { service, prisma } = setupLead(ProjectMemberRole.MEMBER);
+
+    await service.isLead(user('EMPLOYEE'), 'p1');
+
+    expect(prisma.projectMember.findUnique).toHaveBeenCalledWith({
+      where: { projectId_userId: { projectId: 'p1', userId: 'user-1' } },
+      select: { role: true },
+    });
+  });
+});

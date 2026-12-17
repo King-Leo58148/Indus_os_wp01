@@ -24,6 +24,8 @@ const task = {
   projectId: 'project-1',
   statusId: inProgress.id,
   version: 3,
+  createdBy: 'creator-1',
+  assigneeId: 'assignee-1',
   deletedAt: null,
   status: { ...inProgress, category: 'ACTIVE' },
 };
@@ -60,7 +62,7 @@ function setup() {
     idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn((work: (client: typeof tx) => unknown) => work(tx)),
   };
-  const access = { assertCan: jest.fn() };
+  const access = { assertCan: jest.fn(), isLead: jest.fn().mockResolvedValue(false) };
   const audit = { write: jest.fn() };
   const service = new TaskTransitionsService(prisma as never, access as never, audit);
   return { service, prisma, tx, access, audit };
@@ -390,5 +392,233 @@ describe('TaskTransitionsService idempotency', () => {
       service.transition(user, 'task-1', dto, { ...opts, idempotencyKey: 'k' }),
     ).rejects.toThrow(ConflictException);
     expect(tx.idempotencyKey.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('TaskTransitionsService cancel and reopen', () => {
+  const cancelled = {
+    id: 's-cancelled',
+    name: 'Cancelled',
+    category: 'CLOSED',
+    workflowId: 'w1',
+  };
+  const cancelRule = {
+    id: 'rule-cancel',
+    requiresReason: true,
+    requiredPermission: 'task.cancel',
+    toStatus: cancelled,
+  };
+  const reopenRule = {
+    id: 'rule-reopen',
+    requiresReason: true,
+    requiredPermission: 'task.reopen',
+    toStatus: inProgress,
+  };
+  const reason = { reason: 'No longer needed' };
+  const creator = { userId: 'creator-1', roles: ['EMPLOYEE'], sessionId: 's-1' } as never;
+  const assignee = {
+    userId: 'assignee-1',
+    roles: ['EMPLOYEE'],
+    sessionId: 's-1',
+  } as never;
+
+  function setupCancel() {
+    const parts = setup();
+    parts.prisma.transitionRule.findFirst.mockResolvedValue(cancelRule);
+    parts.tx.task.findUniqueOrThrow.mockResolvedValue({ ...moved, status: cancelled });
+    return parts;
+  }
+  function setupReopen() {
+    const parts = setup();
+    parts.prisma.task.findFirst.mockResolvedValue({
+      ...task,
+      status: { ...done },
+      statusId: done.id,
+    });
+    parts.prisma.transitionRule.findFirst.mockResolvedValue(reopenRule);
+    parts.tx.task.findUniqueOrThrow.mockResolvedValue({ ...moved, status: inProgress });
+    return parts;
+  }
+
+  it('cancels: new status from the rule, the time and reason kept, activity and audit written', async () => {
+    const { service, prisma, tx, access, audit } = setupCancel();
+
+    const result = await service.cancel(creator, 'task-1', reason, {
+      ...opts,
+      sourceIp: 'ip',
+    });
+
+    expect(result.status.name).toBe('Cancelled');
+    expect(access.assertCan).toHaveBeenCalledWith(creator, 'project-1', 'task.cancel');
+    expect(prisma.transitionRule.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { workflowId: 'w1', fromStatusId: inProgress.id, kind: 'CANCEL' },
+    });
+    const data = tx.task.updateMany.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      statusId: 's-cancelled',
+      version: { increment: 1 },
+      cancelReason: 'No longer needed',
+    });
+    expect(data.cancelledAt).toBeInstanceOf(Date);
+    expect(data).not.toHaveProperty('reopenCount');
+    expect(tx.activityEvent.create.mock.calls[0][0].data).toMatchObject({
+      eventType: 'task.cancelled',
+      metadata: { ruleId: 'rule-cancel', reason: 'No longer needed' },
+    });
+    expect(audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionType: 'TASK_CANCELLED',
+        newValue: expect.objectContaining({ reason: 'No longer needed' }),
+      }),
+    );
+  });
+
+  it('reopens: clears the finish and cancel marks and counts the reopening', async () => {
+    const { service, access, tx, audit } = setupReopen();
+
+    await service.reopen(creator, 'task-1', reason, opts);
+
+    expect(access.assertCan).toHaveBeenCalledWith(creator, 'project-1', 'task.reopen');
+    expect(tx.task.updateMany.mock.calls[0][0].data).toEqual({
+      statusId: inProgress.id,
+      version: { increment: 1 },
+      completedAt: null,
+      cancelledAt: null,
+      cancelReason: null,
+      reopenCount: { increment: 1 },
+    });
+    expect(tx.activityEvent.create.mock.calls[0][0].data).toMatchObject({
+      eventType: 'task.reopened',
+      beforeJson: { status: 'Done' },
+      afterJson: { status: 'In Progress' },
+    });
+    expect(audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({ actionType: 'TASK_REOPENED' }),
+    );
+  });
+
+  it.each(['cancel', 'reopen'] as const)(
+    'needs a reason to %s: missing, empty and blank give 422',
+    async (action) => {
+      const { service, prisma } = action === 'cancel' ? setupCancel() : setupReopen();
+
+      for (const body of [{}, { reason: '' }, { reason: '   ' }]) {
+        await expect(service[action](creator, 'task-1', body, opts)).rejects.toThrow(
+          UnprocessableEntityException,
+        );
+      }
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['cancel', 'a done task'],
+    ['reopen', 'a task that is not done or cancelled'],
+  ] as const)('answers 409 transition_not_allowed to %s %s', async (action, _what) => {
+    const { service, prisma } = setup();
+    prisma.transitionRule.findFirst.mockResolvedValue(null);
+
+    expect(await codeOf(service[action](creator, 'task-1', reason, opts))).toBe(
+      'transition_not_allowed',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  describe('condition C1', () => {
+    it.each([
+      ['the creator', creator],
+      ['the assignee', assignee],
+    ])('lets %s cancel without being a lead', async (_who, actor) => {
+      const { service, access, tx } = setupCancel();
+
+      await service.cancel(actor, 'task-1', reason, opts);
+
+      expect(access.isLead).not.toHaveBeenCalled();
+      expect(tx.task.updateMany).toHaveBeenCalled();
+    });
+
+    it('refuses a member who neither created nor holds the task', async () => {
+      const { service, prisma, access } = setupCancel();
+
+      await expect(service.cancel(user, 'task-1', reason, opts)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(access.isLead).toHaveBeenCalledWith(user, 'project-1');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses a non-owner reopening, too', async () => {
+      const { service, prisma } = setupReopen();
+
+      await expect(service.reopen(user, 'task-1', reason, opts)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('lets a lead cancel or reopen any task', async () => {
+      const cancelParts = setupCancel();
+      cancelParts.access.isLead.mockResolvedValue(true);
+      await cancelParts.service.cancel(user, 'task-1', reason, opts);
+      expect(cancelParts.tx.task.updateMany).toHaveBeenCalled();
+
+      const reopenParts = setupReopen();
+      reopenParts.access.isLead.mockResolvedValue(true);
+      await reopenParts.service.reopen(user, 'task-1', reason, opts);
+      expect(reopenParts.tx.task.updateMany).toHaveBeenCalled();
+    });
+
+    it('does not apply to an ordinary transition', async () => {
+      const { service, access } = setup();
+
+      await service.transition(user, 'task-1', dto, opts);
+
+      expect(access.isLead).not.toHaveBeenCalled();
+    });
+
+    it('checks the project permission before it looks at who owns the task', async () => {
+      const { service, access } = setupCancel();
+      access.assertCan.mockRejectedValue(new ForbiddenException());
+
+      await expect(service.cancel(creator, 'task-1', reason, opts)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(access.isLead).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['cancel', 'reopen'] as const)(
+    '%s needs If-Match (428) and refuses a stale one (409)',
+    async (action) => {
+      const { service } =
+        action === 'cancel'
+          ? { service: setupCancel().service }
+          : { service: setupReopen().service };
+
+      expect(await statusOf(service[action](creator, 'task-1', reason, {}))).toBe(428);
+      expect(
+        await codeOf(service[action](creator, 'task-1', reason, { ifMatch: '1' })),
+      ).toBe('version_conflict');
+    },
+  );
+
+  it('keeps a separate idempotency key space for each route', async () => {
+    const cancelParts = setupCancel();
+    await cancelParts.service.cancel(creator, 'task-1', reason, {
+      ...opts,
+      idempotencyKey: 'k',
+    });
+    const reopenParts = setupReopen();
+    await reopenParts.service.reopen(creator, 'task-1', reason, {
+      ...opts,
+      idempotencyKey: 'k',
+    });
+
+    expect(cancelParts.tx.idempotencyKey.create.mock.calls[0][0].data.endpoint).toBe(
+      'POST /tasks/{id}/cancel',
+    );
+    expect(reopenParts.tx.idempotencyKey.create.mock.calls[0][0].data.endpoint).toBe(
+      'POST /tasks/{id}/reopen',
+    );
   });
 });

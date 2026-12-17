@@ -5,6 +5,7 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
   ADMIN_ROLE,
   ALL_PERMISSIONS,
+  MANAGER_ROLE,
   PROJECT_ADMIN_ROLE,
   PROJECT_MEMBER_ROLE,
   PROJECT_ROLE_GRANTS,
@@ -95,6 +96,23 @@ export class ProjectAccessService {
     return resolved
       .filter(({ access }) => access.permissions.has('task.read'))
       .map(({ projectId }) => projectId);
+  }
+
+  /**
+   * Whether the user leads this project: an admin, a manager, or a project admin.
+   * The permissions matrix gives these roles cancel and reopen outright; a member
+   * only gets them on their own tasks (condition C1). This does not check that the
+   * user belongs to the project: assertCan does.
+   */
+  async isLead(user: AccessUser, projectId: string): Promise<boolean> {
+    if (user.roles.includes(ADMIN_ROLE) || user.roles.includes(MANAGER_ROLE)) {
+      return true;
+    }
+    const membership = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: user.userId } },
+      select: { role: true },
+    });
+    return membership?.role === ProjectMemberRole.ADMIN;
   }
 
   /**
