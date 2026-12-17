@@ -33,7 +33,7 @@ This README covers everything needed to get the service running locally and to t
    npm run prisma:seed
    ```
    The seed script creates:
-   - Default permissions (`users:view`, `users:invite`, `users:manage`, `documents:*`, `admin:health`, `admin:settings`) plus the Identity/Org/Audit/Notifications/Webhooks/Reporting catalog from `Indus_PM_05_Permissions_Matrix.txt` (`role.read`/`role.manage`, `audit.read`/`audit.export`, `department.*`, `webhook.*`, `report.*`, etc. — see `src/rbac/identity-permissions.ts`)
+   - Default permissions (`users:view`, `users:invite`, `users:manage`, `documents:*`, `admin:health`, `admin:settings`) plus the Identity/Org/Audit/Notifications/Webhooks/Reporting catalog from `Indus_PM_05_Permissions_Matrix.txt` (`role.read`/`role.manage`, `audit.read`/`audit.export`, `webhook.*`, `report.*`, etc. — see `src/rbac/identity-permissions.ts`; `department.*` is intentionally not here, see note below)
    - Four roles: `SUPER_ADMIN` and `MANAGER` (privileged — MFA required), `EMPLOYEE` and `VIEWER` (standard, no MFA required by default)
    - One seeded admin user: `admin@indus-os.local` / `IndusAdmin!2026` (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` env vars before seeding if you want different credentials)
    - For the Projects/Tasks module's own grants (`project.*`, `task.*`, `workflow.*`, etc.), also run `npx ts-node prisma/seed-access.ts` and `npx ts-node prisma/seed-tasks.ts` after the main seed.
@@ -83,10 +83,6 @@ All routes are prefixed `/api/v1`.
 | GET | `/admin/settings` | Requires `admin:settings` — all `system_settings` rows folded into one `{ key: value }` object |
 | PATCH | `/admin/settings` | Requires `admin:settings` — `{ settings: { [key]: value } }`; upserts each key and writes one audit record covering all of them |
 | GET | `/audit` | Requires `audit.read` (ADMIN + MANAGER, not just SUPER_ADMIN) — `?page&pageSize&actorId&affectedEntity&affectedRecordId&actionType&from&to` (max `pageSize` 100), queries `audit_events` |
-| GET | `/departments` | Requires `department.read` |
-| POST | `/departments` | Requires `department.create` — `{ name }`; 409 on a duplicate name within the (single) organization |
-| PATCH | `/departments/:id` | Requires `department.update` — `{ name }` |
-| DELETE | `/departments/:id` | Requires `department.delete` — soft delete, 204 |
 | GET | `/webhooks` | Requires `webhook.read` — `secret` is never included |
 | POST | `/webhooks` | Requires `webhook.create` — `{ url, events: DomainEventName[] }`; response includes the generated `secret` **once** |
 | PATCH | `/webhooks/:id` | Requires `webhook.update` — `{ url?, events?, active? }` |
@@ -106,6 +102,14 @@ All routes are prefixed `/api/v1`.
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
 > **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) gets one signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. No retry queue yet (single attempt, recorded in `webhook_deliveries` either way); see `handoffs/PERMISSIONS_MATRIX_V2_UPDATE.md` for that scope cut. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+
+> **Note:** `department.*` permission codes are defined in the Permissions
+> Matrix but intentionally not seeded or enforced by any Dev 1 endpoint. The
+> Developer 1 detailed implementation plan's ownership table assigns
+> "organisation" (divisions/departments/teams/employees) to Developer 2.
+> A `Department` Prisma model/table exists (migration
+> `20261217123944_add_departments_and_webhooks`) but has no owning module —
+> left for Developer 2 to take over. See `handoffs/SCOPE_RECONCILIATION_PLAN.md` §7.
 
 > **Note:** A plain `EMPLOYEE` account cannot self-enroll MFA — `/auth/mfa/enroll` requires an `mfaChallengeToken`, which login only issues to privileged accounts or accounts that already have MFA enabled. This matches the WP-01 spec ("MFA for privileged accounts"), not a bug.
 

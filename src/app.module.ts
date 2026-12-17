@@ -7,7 +7,6 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CommunicationModule } from './communication/communication.module';
 import { ContractsModule } from './contracts/contracts.module';
-import { DepartmentsModule } from './departments/departments.module';
 import { DocumentsModule } from './documents/documents.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
@@ -50,7 +49,6 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     SearchModule,
     CommunicationModule,
     ProjectsModule,
-    DepartmentsModule,
     WebhooksModule,
   ],
   controllers: [HealthController],

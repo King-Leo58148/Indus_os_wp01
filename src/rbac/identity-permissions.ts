@@ -42,13 +42,13 @@ export const IDENTITY_PERMISSIONS = [
   ['api_token.manage.all', ADMIN, ADMIN_ONLY],
   ['session.revoke.all', ADMIN, ADMIN_ONLY],
   // Organization & departments
+  // department.* intentionally NOT here: the Developer 1 detailed
+  // implementation plan's ownership table assigns "organisation" (divisions/
+  // departments/teams/employees) to Developer 2, not Developer 1. See
+  // handoffs/SCOPE_RECONCILIATION_PLAN.md §7.
   ['org.read', VIEW, EVERYONE],
   ['org.update', EDIT, ADMIN_ONLY],
   ['org.settings.manage', ADMIN, ADMIN_ONLY],
-  ['department.read', VIEW, EVERYONE],
-  ['department.create', CREATE, ADMIN_MGR],
-  ['department.update', EDIT, ADMIN_MGR],
-  ['department.delete', DELETE, ADMIN_ONLY],
   // Activity & audit
   ['activity.read.task', VIEW, EVERYONE],
   ['activity.read.project', VIEW, EVERYONE],
