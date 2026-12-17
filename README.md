@@ -67,7 +67,7 @@ All routes are prefixed `/api/v1`.
 | DELETE | `/users/:id/sessions/:sessionId` | Revoke a session (self, or `users:manage`) |
 | GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
 | PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
-| PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[] }`, muting a category suppresses future notifications in it |
+| PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[], emailOptOutCategories?: NotificationCategory[] }`, muting a category suppresses it entirely; `emailOptOutCategories` keeps it in-app but skips the email send for that category |
 | POST | `/documents` | Requires `documents:create` — `{ title, description? }`, creates a `DRAFT` document owned by the caller |
 | GET | `/documents` | Requires `documents:view` — `?page&pageSize&status` (max `pageSize` 100), visible org-wide |
 | GET | `/documents/:id` | Requires `documents:view` |
@@ -104,7 +104,9 @@ All routes are prefixed `/api/v1`.
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
-> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+
+> **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval-requested/decided, criteria-change, gate-skipped and SLA-breach triggers from FR-10 are **not** built — approvals, acceptance criteria and gate rules don't exist in this codebase yet (Phase 2).
 
 > **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module

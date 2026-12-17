@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, Status, StatusCategory, TransitionKind } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { IAuditWriter } from '../contracts/interfaces';
+import { DomainEventName, IAuditWriter, IEventBus } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -73,6 +73,8 @@ export class TaskTransitionsService {
     private readonly access: ProjectAccessService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
+    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
+    private readonly eventBus: IEventBus,
   ) {}
 
   /** Moves a task to the status asked for, if a transition rule allows it. */
@@ -232,6 +234,9 @@ export class TaskTransitionsService {
     }
 
     await this.audit(kind, user, updated, task.status, reason, sourceIp);
+    if (kind === TransitionKind.CANCEL || kind === TransitionKind.REOPEN) {
+      await this.notify(kind, user, task.orgId, updated.id);
+    }
     return updated;
   }
 
@@ -383,6 +388,34 @@ export class TaskTransitionsService {
     } catch (err) {
       this.logger.error(
         `Audit write failed for the ${ROUTES[kind].event} of task ${task.id}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
+  }
+
+  // Best-effort: a notification failure must not undo a status change that
+  // already happened, so it's logged rather than thrown.
+  private async notify(
+    kind: typeof TransitionKind.CANCEL | typeof TransitionKind.REOPEN,
+    user: AuthenticatedUser,
+    orgId: string,
+    taskId: string,
+  ): Promise<void> {
+    try {
+      await this.eventBus.emit({
+        eventName: ROUTES[kind].event as DomainEventName,
+        recordId: taskId,
+        actorId: user.userId,
+        timestamp: new Date().toISOString(),
+        correlationId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        orgId,
+        schemaVersion: '1.0',
+        payload: { taskId },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Notification emit failed for ${ROUTES[kind].event} on task ${taskId}`,
         err instanceof Error ? err.stack : String(err),
       );
     }

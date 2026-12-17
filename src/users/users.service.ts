@@ -213,11 +213,19 @@ export class UsersService {
   async updateNotificationPreferences(
     userId: string,
     dto: NotificationPreferencesDto,
-  ): Promise<{ mutedCategories: NotificationCategory[] }> {
+  ): Promise<{ mutedCategories: NotificationCategory[]; emailOptOutCategories: NotificationCategory[] }> {
     const user = await this.prisma.user.update({
       where: { id: userId },
-      data: { notificationPreferences: { mutedCategories: dto.mutedCategories } },
+      data: {
+        notificationPreferences: {
+          mutedCategories: dto.mutedCategories,
+          emailOptOutCategories: dto.emailOptOutCategories ?? [],
+        },
+      },
     });
-    return user.notificationPreferences as { mutedCategories: NotificationCategory[] };
+    return user.notificationPreferences as {
+      mutedCategories: NotificationCategory[];
+      emailOptOutCategories: NotificationCategory[];
+    };
   }
 }
