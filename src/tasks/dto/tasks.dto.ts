@@ -158,6 +158,25 @@ export class UpdateTaskDto {
   status_id?: unknown;
 }
 
+export class ChangeReviewerDto {
+  @ApiProperty({
+    format: 'uuid',
+    description: 'Must be a member of the project, and not a viewer',
+  })
+  @IsUUID()
+  reviewerId: string;
+
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Required. A missing or blank reason is refused with 422.',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
 export class GetTaskQueryDto {
   @ApiPropertyOptional({
     enum: ['recentActivity'],

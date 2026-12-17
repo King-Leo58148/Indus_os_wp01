@@ -29,6 +29,7 @@ import {
 import { Request } from 'express';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
+  ChangeReviewerDto,
   CreateTaskDto,
   GetTaskQueryDto,
   ListTasksQueryDto,
@@ -39,6 +40,7 @@ import {
   UpdateTaskDto,
 } from './dto/tasks.dto';
 import { TaskUpdatesService } from './task-updates.service';
+import { TaskReviewerService } from './task-reviewer.service';
 import { TaskTransitionsService } from './task-transitions.service';
 import { TasksService } from './tasks.service';
 
@@ -52,6 +54,7 @@ export class TasksController {
     private readonly tasksService: TasksService,
     private readonly transitions: TaskTransitionsService,
     private readonly updates: TaskUpdatesService,
+    private readonly reviewer: TaskReviewerService,
   ) {}
 
   @Post()
@@ -133,6 +136,38 @@ export class TasksController {
     @Headers('if-match') ifMatch?: string,
   ) {
     return this.updates.update(req.user, id, dto, { ifMatch, sourceIp: req.ip });
+  }
+
+  @Patch(':id/reviewer')
+  @ApiOperation({
+    summary: 'Change the reviewer (task.reviewer.change)',
+    description:
+      'A reason is required. Once work has started this needs task.reviewer.change (admins, managers and project admins); before it starts, task.update is enough. The reviewer must be a project member, not a viewer, and not the assignee. The old and the new reviewer are notified.',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiOkResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid input, a reviewer who is not a member or is a viewer, or no change',
+  })
+  @ApiForbiddenResponse({ description: 'Not allowed to change the reviewer' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({ description: 'version_conflict (stale If-Match)' })
+  @ApiUnprocessableEntityResponse({
+    description: 'A reason is required, or the reviewer is the assignee',
+  })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  changeReviewer(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeReviewerDto,
+    @Headers('if-match') ifMatch?: string,
+  ) {
+    return this.reviewer.change(req.user, id, dto, { ifMatch, sourceIp: req.ip });
   }
 
   @Post(':id/transitions')

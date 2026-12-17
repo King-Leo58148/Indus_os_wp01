@@ -3,11 +3,13 @@ import { TasksController } from './tasks.controller';
 describe('TasksController', () => {
   const service = { create: jest.fn(), findOne: jest.fn(), list: jest.fn() };
   const updates = { update: jest.fn() };
+  const reviewer = { change: jest.fn() };
   const transitions = { transition: jest.fn(), cancel: jest.fn(), reopen: jest.fn() };
   const controller = new TasksController(
     service as never,
     transitions as never,
     updates as never,
+    reviewer as never,
   );
   const user = { userId: 'user-1' };
   const req = { user, ip: '127.0.0.1' } as never;
@@ -76,6 +78,17 @@ describe('TasksController', () => {
     await controller.update(req, 'task-1', dto, '3');
 
     expect(updates.update).toHaveBeenCalledWith(user, 'task-1', dto, {
+      ifMatch: '3',
+      sourceIp: '127.0.0.1',
+    });
+  });
+
+  it('changeReviewer passes the user, id, body, If-Match and address on', async () => {
+    const dto = { reviewerId: 'user-2', reason: 'Handover' } as never;
+
+    await controller.changeReviewer(req, 'task-1', dto, '3');
+
+    expect(reviewer.change).toHaveBeenCalledWith(user, 'task-1', dto, {
       ifMatch: '3',
       sourceIp: '127.0.0.1',
     });
