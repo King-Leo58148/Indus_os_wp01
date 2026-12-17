@@ -1,0 +1,21 @@
+$kind: "http-request"
+name: "List Webhooks"
+order: 2000
+url: "{{baseUrl}}/webhooks"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns an array of webhooks without the secret field', () => {
+        pm.expect(res).to.be.an('array');
+        for (const webhook of res) {
+          pm.expect(webhook).to.not.have.property('secret');
+        }
+      });
+    language: "text/javascript"

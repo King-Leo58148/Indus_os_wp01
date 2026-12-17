@@ -6,6 +6,47 @@
 
 ---
 
+## 0. Governing documents & current status (2026-12-17)
+
+This plan was written against the original `INDUS_OS_Backend_Developer_1`
+PDF. Two more documents now sit above it, in order of authority:
+
+1. **`Indus OS — Official Development Task Order`** — the actual
+   management-issued contract for what Indus OS must do (commencement
+   5 Dec, final delivery 18 Dec 2026).
+2. **`Indus_OS_Developer_1_Detailed_Implementation_Plan.pdf`** (leadership,
+   2026-12-17) — an official, additive expansion of *this specific file*.
+   It confirms the Dev 1/2/3 split is real, confirms the "Indus PM" five-file
+   spec (Permissions Matrix, API spec, DB schema, PRD, backlog) describes
+   only the Projects/Tasks/Workflow module *within* Indus OS, not a
+   competing product, and settles the ownership boundary with Dev 2/Dev 3
+   explicitly (§1 of that document).
+
+Where this file and that document ever disagree on ownership, the
+leadership document wins — see `handoffs/SCOPE_RECONCILIATION_PLAN.md` for
+the reasoning and one concrete case this already caught (§2 below).
+
+**Actual status vs. the phases below**, as of this commit: Phase 0–1 done;
+Phase 2 done except Communication's comment ownership is still flagged
+unresolved with Dev 2 (see `handoffs/SCOPE_RECONCILIATION_PLAN.md` §7);
+Phase 3 done, plus a Webhooks module (`webhooks`/`webhook_deliveries`,
+signed HMAC delivery, no retry queue yet — not in the original table below,
+added under "generic integration configuration" per the leadership
+document's explicit Dev 1 mandate); Phase 4 not started (blocked on Dev
+2/3's modules existing to integrate against); Phase 5 (Communication) is
+already built, ahead of this plan's original day-13+ sequencing. Reporting
+endpoints from the newer Permissions Matrix are specified but blocked on
+Dev 2/3 data. SSO/SCIM (also newer-spec-only) is explicitly deferred
+pending a Management/Technical Lead decision per the leadership document's
+own decision register.
+
+A `departments` table and Prisma model exist in the schema but have **no
+owning Dev 1 code** — the leadership document assigns organisation
+structure (divisions/departments/teams) to Dev 2, not Dev 1; see the
+ownership table in §3 below, which has never listed `departments` either.
+
+---
+
 ## 1. Independence & Decoupling Strategy
 
 To build, migrate, and test your domain completely independently—while allowing **Dev 2** (Employees, Organisation, Projects, Tasks, Approvals) and **Dev 3** (Products, GitHub, QA, Dashboards) to integrate cleanly later—follow these three rules:
@@ -161,7 +202,7 @@ To build, migrate, and test your domain completely independently—while allowin
 | **Identity** | `users`, `sessions`, `roles`, `permissions`, `user_roles`, `role_permissions`, `mfa_methods` | `01, 02, 03, 04, 59, 60` |
 | **Documents** | `documents`, `document_versions`, `document_permissions`, `document_approvals` | `44, 45, 46` |
 | **Communication** | `announcements`, `discussions`, `comments`, `meetings`, `meeting_participants`, `action_items`, `notifications` | `07, 47, 48, 49` |
-| **Governance** | `audit_events`, `system_settings`, `integration_connections`, `webhook_events`, `background_jobs` | `06, 58, 61, 62, 63` |
+| **Governance** | `audit_events`, `system_settings`, `integration_connections`, `webhook_events`, `background_jobs`, `webhooks`, `webhook_deliveries` | `06, 58, 61, 62, 63` |
 
 ---
 
