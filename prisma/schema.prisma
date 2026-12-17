@@ -55,6 +55,8 @@ enum NotificationCategory {
   QA_RESULT
   ANNOUNCEMENT
   SYSTEM_ALERT
+  TASK_REOPENED
+  TASK_CANCELLED
 }
 
 model User {

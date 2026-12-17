@@ -38,12 +38,20 @@ describe('NotificationsService', () => {
     },
   };
   const mockAuditWriter = { write: jest.fn() };
+  const mockEmailSender = { send: jest.fn() };
   let service: NotificationsService;
 
   beforeEach(() => {
     jest.resetAllMocks();
-    mockPrisma.user.findUnique.mockResolvedValue({ notificationPreferences: {} });
-    service = new NotificationsService(mockPrisma as never, mockAuditWriter as never);
+    mockPrisma.user.findUnique.mockResolvedValue({
+      email: 'user1@example.com',
+      notificationPreferences: {},
+    });
+    service = new NotificationsService(
+      mockPrisma as never,
+      mockAuditWriter as never,
+      mockEmailSender as never,
+    );
   });
 
   describe('publish', () => {
@@ -199,6 +207,88 @@ describe('NotificationsService', () => {
 
       expect(mockPrisma.notification.create).not.toHaveBeenCalled();
       expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('email routing', () => {
+    it('publish() emails the recipient for an unmuted, non-opted-out category', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+
+      await service.publish({
+        recipientUserId: 'user-1',
+        category: 'TASK_ASSIGNED',
+        title: 'New task',
+        message: 'You have a new task',
+      });
+
+      expect(mockEmailSender.send).toHaveBeenCalledWith({
+        to: 'user1@example.com',
+        subject: 'New task',
+        textBody: 'You have a new task',
+      });
+    });
+
+    it('publish() does not email when the category is opted out of email only', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        email: 'user1@example.com',
+        notificationPreferences: { emailOptOutCategories: ['TASK_ASSIGNED'] },
+      });
+      mockPrisma.notification.create.mockResolvedValue({});
+
+      await service.publish({
+        recipientUserId: 'user-1',
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockPrisma.notification.create).toHaveBeenCalled();
+      expect(mockEmailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('publishFromEvent() emails the recipient after creating the notification', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+      const event = sampleEvent();
+
+      await service.publishFromEvent(event, {
+        category: 'TASK_REOPENED' as never,
+        title: 'Task reopened',
+        message: 'Task task-1 was reopened.',
+      });
+
+      expect(mockEmailSender.send).toHaveBeenCalledWith({
+        to: 'user1@example.com',
+        subject: 'Task reopened',
+        textBody: 'Task task-1 was reopened.',
+      });
+    });
+
+    it('does not email when the recipient has no email on file', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ notificationPreferences: {} });
+      mockPrisma.notification.create.mockResolvedValue({});
+
+      await service.publish({
+        recipientUserId: 'user-1',
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+      });
+
+      expect(mockEmailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('a failing email send is logged and does not throw', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+      mockEmailSender.send.mockRejectedValue(new Error('smtp down'));
+
+      await expect(
+        service.publish({
+          recipientUserId: 'user-1',
+          category: 'TASK_ASSIGNED',
+          title: 't',
+          message: 'm',
+        }),
+      ).resolves.toBeUndefined();
     });
   });
 

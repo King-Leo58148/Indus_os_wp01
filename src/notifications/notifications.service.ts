@@ -1,8 +1,9 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { NotificationCategory, Prisma } from '@prisma/client';
 import {
   DomainEvent,
   IAuditWriter,
+  IEmailSender,
   INotificationPublisher,
   NotificationInput,
 } from '../contracts/interfaces';
@@ -21,16 +22,27 @@ export interface NotificationView {
   createdAt: Date;
 }
 
+interface NotificationPreferences {
+  mutedCategories?: NotificationCategory[];
+  emailOptOutCategories?: NotificationCategory[];
+}
+
 @Injectable()
 export class NotificationsService implements INotificationPublisher {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
+    @Inject(CONTRACTS_TOKENS.EMAIL_SENDER)
+    private readonly emailSender: IEmailSender,
   ) {}
 
   async publish(input: NotificationInput): Promise<void> {
-    if (await this.isMuted(input.recipientUserId, input.category)) {
+    const recipient = await this.prisma.user.findUnique({ where: { id: input.recipientUserId } });
+    const prefs = this.preferencesOf(recipient);
+    if (this.isMuted(prefs, input.category)) {
       return;
     }
 
@@ -44,13 +56,17 @@ export class NotificationsService implements INotificationPublisher {
         referenceId: input.referenceId ?? null,
       },
     });
+
+    await this.routeEmail(recipient, prefs, input.category, input.title, input.message);
   }
 
   async publishFromEvent(
     event: DomainEvent,
     mapping: { category: NotificationCategory; title: string; message: string },
   ): Promise<void> {
-    if (await this.isMuted(event.actorId, mapping.category)) {
+    const recipient = await this.prisma.user.findUnique({ where: { id: event.actorId } });
+    const prefs = this.preferencesOf(recipient);
+    if (this.isMuted(prefs, mapping.category)) {
       return;
     }
 
@@ -82,6 +98,8 @@ export class NotificationsService implements INotificationPublisher {
       result: 'SUCCESS',
       correlationId: event.correlationId,
     });
+
+    await this.routeEmail(recipient, prefs, mapping.category, mapping.title, mapping.message);
   }
 
   async findForUser(
@@ -118,9 +136,33 @@ export class NotificationsService implements INotificationPublisher {
     }
   }
 
-  private async isMuted(userId: string, category: NotificationCategory): Promise<boolean> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    const prefs = (user?.notificationPreferences ?? {}) as { mutedCategories?: NotificationCategory[] };
+  private preferencesOf(user: { notificationPreferences: Prisma.JsonValue } | null): NotificationPreferences {
+    return (user?.notificationPreferences ?? {}) as NotificationPreferences;
+  }
+
+  private isMuted(prefs: NotificationPreferences, category: NotificationCategory): boolean {
     return (prefs.mutedCategories ?? []).includes(category);
+  }
+
+  // Email is a second, independent channel (FR-10.1): a category can reach the
+  // in-app feed and still be opted out of email on its own.
+  private async routeEmail(
+    user: { email: string } | null,
+    prefs: NotificationPreferences,
+    category: NotificationCategory,
+    title: string,
+    message: string,
+  ): Promise<void> {
+    if (!user?.email || (prefs.emailOptOutCategories ?? []).includes(category)) {
+      return;
+    }
+    try {
+      await this.emailSender.send({ to: user.email, subject: title, textBody: message });
+    } catch (err) {
+      this.logger.error(
+        `Email routing failed for ${category} to ${user.email}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
   }
 }

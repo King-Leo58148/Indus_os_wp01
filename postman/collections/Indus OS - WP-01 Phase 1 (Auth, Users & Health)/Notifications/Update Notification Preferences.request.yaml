@@ -8,7 +8,7 @@ headers:
   Content-Type: "application/json"
 body:
   type: "json"
-  content: "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"]\n}"
+  content: "{\n  \"mutedCategories\": [\"ANNOUNCEMENT\"],\n  \"emailOptOutCategories\": [\"TASK_REOPENED\"]\n}"
 scripts:
   - type: "afterResponse"
     code: |-
@@ -16,5 +16,9 @@ scripts:
 
       pm.test('persists the muted categories list', () => {
         pm.expect(pm.response.json().mutedCategories).to.eql(['ANNOUNCEMENT']);
+      });
+
+      pm.test('persists the email opt-out categories list', () => {
+        pm.expect(pm.response.json().emailOptOutCategories).to.eql(['TASK_REOPENED']);
       });
     language: "text/javascript"
