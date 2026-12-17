@@ -23,7 +23,24 @@ const reviewRow = {
   createdAt: now,
   completedAt: null,
   completedBy: null,
-  task: { id: 'task-1', orgId: 'org-1', projectId: 'project-1', title: 'The report' },
+  task: {
+    id: 'task-1',
+    orgId: 'org-1',
+    projectId: 'project-1',
+    title: 'The report',
+    assigneeId: 'assignee-1',
+    reviewerId: 'reviewer-1',
+    statusId: 'status-review',
+    version: 4,
+    status: {
+      id: 'status-review',
+      name: 'In Review',
+      category: 'ACTIVE',
+      workflowId: 'wf-1',
+      isReview: true,
+      isApproval: false,
+    },
+  },
 };
 const decided = (extra: object) => ({ ...reviewRow, ...extra });
 const commentRow = {
@@ -61,6 +78,7 @@ function setup() {
     review: { findFirst: jest.fn().mockResolvedValue(reviewRow) },
     reviewComment: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     projectMember: { findUnique: jest.fn().mockResolvedValue({ role: 'MEMBER' }) },
+    status: { findFirst: jest.fn() },
     idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn((work: (client: typeof tx) => unknown) =>
       work(tx),
@@ -69,18 +87,36 @@ function setup() {
   const access = {
     resolve: jest
       .fn()
-      .mockResolvedValue(perms('review.complete', 'review.create', 'review.comment')),
+      .mockResolvedValue(
+        perms(
+          'review.complete',
+          'review.create',
+          'review.comment',
+          'approval.request.create',
+        ),
+      ),
     assertCan: jest.fn().mockResolvedValue(undefined),
   };
   const audit = { write: jest.fn() };
   const notifications = { publish: jest.fn() };
+  const approvals = {
+    handOff: jest.fn().mockResolvedValue({ id: 'approval-1', approverId: 'manager-1' }),
+    checkApprover: jest.fn().mockResolvedValue(undefined),
+    checkDueAt: jest.fn().mockReturnValue(new Date('2027-01-01T00:00:00Z')),
+    afterRequest: jest.fn(),
+  };
+  prisma.status.findFirst.mockResolvedValue({
+    id: 'status-approval',
+    name: 'Awaiting Approval',
+  });
   const service = new ReviewActionsService(
     prisma as never,
     access as never,
     audit,
     notifications,
+    approvals as never,
   );
-  return { service, prisma, tx, access, audit, notifications };
+  return { service, prisma, tx, access, audit, notifications, approvals };
 }
 
 describe('ReviewActionsService.complete', () => {
@@ -219,6 +255,144 @@ describe('ReviewActionsService.complete', () => {
     ).resolves.toMatchObject({ status: 'PASSED' });
     expect(logged).toHaveBeenCalledTimes(2);
     logged.mockRestore();
+  });
+});
+
+describe('ReviewActionsService.complete: hand-off to an approver', () => {
+  const handOffDto = {
+    status: 'PASSED',
+    summary: 'All good',
+    approverId: 'manager-1',
+    approvalDueAt: '2027-01-01T00:00:00Z',
+  } as never;
+  const decidedRow = decided({ status: 'PASSED' });
+
+  it('creates the approval request and moves the task inside the review transaction', async () => {
+    const { service, tx, approvals, audit } = setup();
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+
+    const result = await service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto);
+
+    expect(approvals.checkApprover).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'project-1' }),
+      'reviewer-1',
+      'manager-1',
+      ['reviewer-1'],
+    );
+    expect(approvals.handOff).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        requestedBy: 'reviewer-1',
+        approverId: 'manager-1',
+        reviewId: reviewRow.id,
+        approvalStatusId: 'status-approval',
+      }),
+    );
+    expect(result.approval).toMatchObject({ id: 'approval-1' });
+    expect(approvals.afterRequest).toHaveBeenCalled();
+    expect(audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        newValue: expect.objectContaining({ approvalId: 'approval-1' }),
+      }),
+    );
+  });
+
+  it('records only the outcome when no approver is given', async () => {
+    const { service, tx, approvals } = setup();
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+
+    const result = await service.complete(asUser('reviewer-1'), reviewRow.id, {
+      status: 'PASSED',
+      summary: 'ok',
+    } as never);
+
+    expect(approvals.handOff).not.toHaveBeenCalled();
+    expect(result.approval).toBeNull();
+  });
+
+  it('writes nothing when the hand-off fails inside the transaction', async () => {
+    const { service, tx, approvals, audit, notifications } = setup();
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+    approvals.handOff.mockRejectedValue(new ConflictException('pending'));
+
+    await expect(
+      service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto),
+    ).rejects.toThrow(ConflictException);
+    expect(audit.write).not.toHaveBeenCalled();
+    expect(notifications.publish).not.toHaveBeenCalled();
+    expect(approvals.afterRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'approverId without a deadline',
+      { status: 'PASSED', summary: 's', approverId: 'm' },
+    ],
+    [
+      'a deadline without an approver',
+      { status: 'PASSED', summary: 's', approvalDueAt: '2027-01-01T00:00:00Z' },
+    ],
+    [
+      'a failed review',
+      {
+        status: 'FAILED',
+        summary: 's',
+        approverId: 'm',
+        approvalDueAt: '2027-01-01T00:00:00Z',
+      },
+    ],
+  ])('answers 400 for %s', async (_n, dto) => {
+    const { service, prisma } = setup();
+
+    await expect(
+      service.complete(asUser('reviewer-1'), reviewRow.id, dto as never),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 approval_not_allowed when the task is not in review', async () => {
+    const { service, prisma } = setup();
+    prisma.review.findFirst.mockResolvedValue({
+      ...reviewRow,
+      task: { ...reviewRow.task, status: { ...reviewRow.task.status, isReview: false } },
+    });
+
+    let error: HttpException | undefined;
+    await service
+      .complete(asUser('reviewer-1'), reviewRow.id, handOffDto)
+      .catch((e) => (error = e));
+
+    expect(error?.getStatus()).toBe(409);
+    expect(JSON.stringify(error?.getResponse())).toContain('approval_not_allowed');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the workflow has no approval status', async () => {
+    const { service, prisma } = setup();
+    prisma.status.findFirst.mockResolvedValue(null);
+
+    expect(
+      await status(service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto)),
+    ).toBe(409);
+  });
+
+  it('refuses a reviewer who lacks approval.request.create, an admin passes', async () => {
+    const { service, access } = setup();
+    access.resolve.mockResolvedValue(perms('review.complete'));
+
+    await expect(
+      service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('refuses a bad approver before writing anything', async () => {
+    const { service, approvals, prisma } = setup();
+    approvals.checkApprover.mockRejectedValue(new UnprocessableEntityException('no'));
+
+    await expect(
+      service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto),
+    ).rejects.toThrow(UnprocessableEntityException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
 
