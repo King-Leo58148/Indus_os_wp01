@@ -15,6 +15,8 @@ describe('EventBusService', () => {
     timestamp: new Date().toISOString(),
     correlationId: 'corr-1',
     idempotencyKey: 'idem-1',
+    orgId: 'org-1',
+    schemaVersion: '1.0',
     payload: {},
     ...overrides,
   });
