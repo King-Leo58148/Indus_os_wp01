@@ -153,6 +153,22 @@ export class ListTasksQueryDto {
   cursor?: string;
 }
 
+export class TransitionTaskDto {
+  @ApiProperty({ format: 'uuid', description: 'The status to move the task to' })
+  @IsUUID()
+  statusId: string;
+
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Required for some transitions (for example sending work back)',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
 export class TaskStatusDto {
   @ApiProperty({ format: 'uuid' })
   id: string;

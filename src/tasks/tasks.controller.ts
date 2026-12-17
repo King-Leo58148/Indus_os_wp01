@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,6 +21,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPreconditionRequiredResponse,
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
@@ -30,7 +33,9 @@ import {
   ListTasksQueryDto,
   TaskPageDto,
   TaskResponseDto,
+  TransitionTaskDto,
 } from './dto/tasks.dto';
+import { TaskTransitionsService } from './task-transitions.service';
 import { TasksService } from './tasks.service';
 
 // No @RequirePermissions here: what a user may do depends on the project, so
@@ -39,7 +44,10 @@ import { TasksService } from './tasks.service';
 @ApiBearerAuth()
 @Controller('tasks')
 export class TasksController {
-  constructor(private readonly tasksService: TasksService) {}
+  constructor(
+    private readonly tasksService: TasksService,
+    private readonly transitions: TaskTransitionsService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'Create a task (task.create)' })
@@ -91,5 +99,49 @@ export class TasksController {
     @Query() query: GetTaskQueryDto,
   ) {
     return this.tasksService.findOne(req.user, id, query.include === 'recentActivity');
+  }
+
+  @Post(':id/transitions')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Change a task’s status (task.status.change)',
+    description:
+      'Only moves listed in the workflow’s transition rules are allowed. Entering a done status needs an approved approval request, so it is refused (409 approval_required) until approvals exist.',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Up to 100 characters. Repeating a request with the same key returns the first result.',
+  })
+  @ApiOkResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({
+    description: 'Invalid input, or a status from another workflow',
+  })
+  @ApiForbiddenResponse({ description: 'Not allowed in this project' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({
+    description:
+      'transition_not_allowed, approval_required, version_conflict (stale If-Match), or an Idempotency-Key used with different details',
+  })
+  @ApiUnprocessableEntityResponse({ description: 'This transition needs a reason' })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  transition(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TransitionTaskDto,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.transitions.transition(req.user, id, dto, {
+      ifMatch,
+      idempotencyKey,
+      sourceIp: req.ip,
+    });
   }
 }
