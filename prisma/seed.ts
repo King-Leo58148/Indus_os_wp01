@@ -1,5 +1,12 @@
 import { PermissionAction, PrismaClient, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import {
+  ADMIN_ROLE as ADMIN_ROLE_NAME,
+  IDENTITY_PERMISSIONS,
+  MANAGER_ROLE,
+  MEMBER_ROLE as MEMBER_ROLE_NAME,
+  VIEWER_ROLE,
+} from '../src/rbac/identity-permissions';
 
 const prisma = new PrismaClient();
 
@@ -13,11 +20,12 @@ async function main() {
     { code: 'users:view', module: 'users', action: PermissionAction.VIEW, description: 'View user accounts' },
     { code: 'users:invite', module: 'users', action: PermissionAction.CREATE, description: 'Invite new users' },
     { code: 'users:manage', module: 'users', action: PermissionAction.ADMIN, description: 'Activate, suspend, and revoke sessions' },
-    { code: 'roles:manage', module: 'admin', action: PermissionAction.ADMIN, description: 'Manage roles and permissions' },
+    // 'roles:manage' and 'audit:view' are superseded by 'role.read'/'role.manage'
+    // and 'audit.read' below (Permissions Matrix v1 naming) — no longer seeded,
+    // but left in any already-migrated database rather than deleted.
     { code: 'documents:view', module: 'documents', action: PermissionAction.VIEW, description: 'View documents' },
     { code: 'documents:create', module: 'documents', action: PermissionAction.CREATE, description: 'Upload documents' },
     { code: 'documents:approve', module: 'documents', action: PermissionAction.APPROVE, description: 'Approve documents' },
-    { code: 'audit:view', module: 'audit', action: PermissionAction.VIEW, description: 'Query audit logs' },
     { code: 'admin:health', module: 'admin', action: PermissionAction.VIEW, description: 'View system health and integrations' },
     { code: 'admin:settings', module: 'admin', action: PermissionAction.ADMIN, description: 'Modify system settings' },
     { code: 'announcements:create', module: 'communication', action: PermissionAction.CREATE, description: 'Publish announcements' },
@@ -54,6 +62,55 @@ async function main() {
       isSystem: true,
     },
   });
+
+  // MANAGER/VIEWER are shared org-level roles — also upserted by
+  // prisma/seed-access.ts (Dev 2's project-scoped grants). Both scripts use
+  // `update: {}` so whichever runs first wins; this just makes the Identity
+  // & Governance grants below independent of run order.
+  const managerRole = await prisma.role.upsert({
+    where: { name: MANAGER_ROLE },
+    update: {},
+    create: {
+      name: MANAGER_ROLE,
+      description: 'Division or team head (privileged, MFA required)',
+      isPrivileged: true,
+      isSystem: true,
+    },
+  });
+
+  const viewerRole = await prisma.role.upsert({
+    where: { name: VIEWER_ROLE },
+    update: {},
+    create: {
+      name: VIEWER_ROLE,
+      description: 'Read-only',
+      isPrivileged: false,
+      isSystem: true,
+    },
+  });
+
+  // Identity, organization, audit, notification, webhook and reporting
+  // catalog from Indus_PM_05_Permissions_Matrix.txt — see
+  // src/rbac/identity-permissions.ts for the full role-grant table.
+  const identityRoleIds = new Map<string, string>([
+    [ADMIN_ROLE_NAME, adminRole.id],
+    [MANAGER_ROLE, managerRole.id],
+    [MEMBER_ROLE_NAME, employeeRole.id],
+    [VIEWER_ROLE, viewerRole.id],
+  ]);
+  for (const [code, action, grantedTo] of IDENTITY_PERMISSIONS) {
+    const permission = await prisma.permission.upsert({
+      where: { code },
+      update: {},
+      create: { code, action, module: code.split('.')[0] },
+    });
+    await prisma.rolePermission.createMany({
+      data: grantedTo
+        .filter((name) => name !== ADMIN_ROLE_NAME) // SUPER_ADMIN already gets every permission below
+        .map((name) => ({ roleId: identityRoleIds.get(name)!, permissionId: permission.id })),
+      skipDuplicates: true,
+    });
+  }
 
   const allPermissions = await prisma.permission.findMany();
   for (const perm of allPermissions) {

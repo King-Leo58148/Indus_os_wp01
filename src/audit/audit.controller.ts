@@ -11,7 +11,7 @@ export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get()
-  @RequirePermissions('audit:view')
+  @RequirePermissions('audit.read')
   @ApiOperation({ summary: 'Query audit log events (scoped filtering & pagination)' })
   findAll(@Query() query: ListAuditQueryDto) {
     return this.auditService.findAll(query);
