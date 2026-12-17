@@ -1,7 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ReviewStatus, ReviewType } from '@prisma/client';
-import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateReviewDto {
   @ApiProperty({ enum: ReviewType })
@@ -63,6 +77,71 @@ export class ReviewResponseDto {
 export class ReviewPageDto {
   @ApiProperty({ type: [ReviewResponseDto] })
   data: ReviewResponseDto[];
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Pass as cursor to get the next page. Null on the last page.',
+  })
+  next_cursor: string | null;
+}
+
+export class CompleteReviewDto {
+  @ApiProperty({
+    enum: [ReviewStatus.PASSED, ReviewStatus.FAILED, ReviewStatus.PASSED_WITH_NOTES],
+  })
+  @IsIn([ReviewStatus.PASSED, ReviewStatus.FAILED, ReviewStatus.PASSED_WITH_NOTES])
+  status: ReviewStatus;
+
+  @ApiProperty({ minLength: 1, maxLength: 5000 })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(5000)
+  summary: string;
+}
+
+export class CancelReviewDto {
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Required. A missing or blank reason is refused with 422.',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+export class CreateReviewCommentDto {
+  @ApiProperty({ minLength: 1, maxLength: 5000 })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(5000)
+  body: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'A comment on the same review that this one replies to',
+  })
+  @IsOptional()
+  @IsUUID()
+  parentId?: string;
+}
+
+export class ReviewCommentResponseDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ format: 'uuid' }) reviewId: string;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) parentId: string | null;
+  @ApiProperty({ format: 'uuid' }) authorId: string;
+  @ApiProperty() body: string;
+  @ApiProperty({ format: 'date-time' }) createdAt: string;
+}
+
+export class ReviewCommentPageDto {
+  @ApiProperty({ type: [ReviewCommentResponseDto] })
+  data: ReviewCommentResponseDto[];
 
   @ApiProperty({
     type: String,
