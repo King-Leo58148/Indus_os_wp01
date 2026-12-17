@@ -26,11 +26,13 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
+import { ApprovalDecisionsService } from './approval-decisions.service';
 import { ApprovalsService } from './approvals.service';
 import {
   ApprovalPageDto,
   ApprovalResponseDto,
   CreateApprovalDto,
+  DecideApprovalDto,
   ListApprovalsQueryDto,
   ListTaskApprovalsQueryDto,
 } from './dto/approvals.dto';
@@ -41,7 +43,10 @@ import {
 @ApiBearerAuth()
 @Controller()
 export class ApprovalsController {
-  constructor(private readonly approvals: ApprovalsService) {}
+  constructor(
+    private readonly approvals: ApprovalsService,
+    private readonly decisions: ApprovalDecisionsService,
+  ) {}
 
   @Post('tasks/:id/approvals')
   @HttpCode(HttpStatus.CREATED)
@@ -138,5 +143,26 @@ export class ApprovalsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.approvals.cancel(req.user, id, { sourceIp: req.ip });
+  }
+
+  @Post('approvals/:id/decisions')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Decide an approval (approval.decide)',
+    description:
+      'Only the named approver, or an admin as an audited override. The person who requested the approval can never decide it, an admin included. A rejection or a request for changes needs a comment. A decision is final and is never changed or deleted. For a task waiting in Awaiting Approval, a rejection cancels it and a request for changes sends it back to In Progress. Returns 200, not 201 (matrix T-13: the API file says 201, G1).',
+  })
+  @ApiOkResponse({ type: ApprovalResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid decision' })
+  @ApiForbiddenResponse({ description: 'Not the named approver, or the requester' })
+  @ApiNotFoundResponse({ description: 'No such approval' })
+  @ApiConflictResponse({ description: 'approval_not_pending' })
+  @ApiUnprocessableEntityResponse({ description: 'A comment is required' })
+  decide(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DecideApprovalDto,
+  ) {
+    return this.decisions.decide(req.user, id, dto, { sourceIp: req.ip });
   }
 }

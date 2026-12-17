@@ -39,3 +39,18 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Checks (throwaway Postgres `localhost:55432`, databases `indus_a` empty and `indus_b` at main): migrations applied from empty and on a database at `main`, schema diff 0 both; lint, format, typecheck, build clean; unit 451; e2e 553 (12 suites, 61 new). Mutations (dropping the manager-role check, dropping the C3 check) were caught by the new tests.
 - Found on the way: the new e2e suite did not exit because its teardown could not delete tasks that had approval requests (RESTRICT); the teardown now deletes approvals first.
 - Defaults used: see the decisions file, "PR 7.1". Skipped: nothing. Open: table name `task_reviews` in the PDF addendum.
+
+## PR 7.2: approval decisions (18 Dec 2026)
+
+- Branch `feature/tasks-7.2-decisions`, from `feature/tasks-remaining` at `8155882`. Target: `feature/tasks-remaining`.
+- Migration `20261218120000_add_approval_decisions` (additive; RESTRICT foreign key; timestamptz):
+  ```sql
+  CREATE TYPE "TaskApprovalOutcome" AS ENUM ('approved', 'rejected', 'changes_requested');
+  CREATE TABLE "approval_decisions" ("id" UUID NOT NULL, "approval_id" UUID NOT NULL, "decided_by" UUID NOT NULL, "decision" "TaskApprovalOutcome" NOT NULL, "comment" TEXT, "decided_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "approval_decisions_pkey" PRIMARY KEY ("id"));
+  CREATE INDEX "approval_decisions_approval_id_decided_at_idx" ON "approval_decisions"("approval_id", "decided_at");
+  ALTER TABLE "approval_decisions" ADD CONSTRAINT "approval_decisions_approval_id_fkey" FOREIGN KEY ("approval_id") REFERENCES "approval_requests"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  ```
+  Rollback: `DROP TABLE "approval_decisions"; DROP TYPE "TaskApprovalOutcome";` and delete its `_prisma_migrations` row. Safe only before decisions exist.
+- Route: `POST /approvals/{id}/decisions` (200). Reads gain `decisions[]`. Defaults: decisions file, "PR 7.2".
+- Checks (throwaway Postgres `localhost:55432`, database `indus_t72b`): migrations from empty, schema diff 0; lint, format, typecheck, build clean; unit 471; e2e 573 (13 suites, 20 new). Existing approvals suite teardown now deletes decisions first.
+- Skipped: nothing. Untested: a database-level immutability trigger (not built).

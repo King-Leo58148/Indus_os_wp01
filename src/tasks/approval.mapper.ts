@@ -1,9 +1,13 @@
-import { TaskApprovalRequest, TaskApprovalStatus } from '@prisma/client';
+import {
+  TaskApprovalDecision,
+  TaskApprovalRequest,
+  TaskApprovalStatus,
+} from '@prisma/client';
 import { ApprovalResponseDto } from './dto/approvals.dto';
 
 // Overdue is worked out when read: nothing runs at the deadline (decided: no job).
 export const toApproval = (
-  approval: TaskApprovalRequest,
+  approval: TaskApprovalRequest & { decisions?: TaskApprovalDecision[] },
   now: Date = new Date(),
 ): ApprovalResponseDto => ({
   id: approval.id,
@@ -18,4 +22,11 @@ export const toApproval = (
     approval.dueAt.getTime() < now.getTime(),
   createdAt: approval.createdAt.toISOString(),
   updatedAt: approval.updatedAt.toISOString(),
+  decisions: (approval.decisions ?? []).map((decision) => ({
+    id: decision.id,
+    decidedBy: decision.decidedBy,
+    decision: decision.decision,
+    comment: decision.comment,
+    decidedAt: decision.decidedAt.toISOString(),
+  })),
 });
