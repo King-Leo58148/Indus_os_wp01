@@ -13,14 +13,14 @@ export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get('roles')
-  @RequirePermissions('roles:manage')
+  @RequirePermissions('role.read')
   @ApiOperation({ summary: 'List roles with their assigned permissions' })
   listRoles() {
     return this.adminService.listRoles();
   }
 
   @Post('roles')
-  @RequirePermissions('roles:manage')
+  @RequirePermissions('role.manage')
   @ApiOperation({ summary: 'Create a new role' })
   createRole(
     @Req() req: Request & { user: AuthenticatedUser },
@@ -30,7 +30,7 @@ export class AdminController {
   }
 
   @Put('roles/:id/permissions')
-  @RequirePermissions('roles:manage')
+  @RequirePermissions('role.manage')
   @ApiOperation({ summary: "Replace a role's permission set" })
   updateRolePermissions(
     @Req() req: Request & { user: AuthenticatedUser },

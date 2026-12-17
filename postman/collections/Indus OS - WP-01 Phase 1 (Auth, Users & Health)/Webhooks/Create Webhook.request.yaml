@@ -1,0 +1,30 @@
+$kind: "http-request"
+name: "Create Webhook"
+order: 1000
+url: "{{baseUrl}}/webhooks"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "url": "https://example.com/indus-os/webhook",
+      "events": ["task.assigned", "document.approved"]
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the webhook and returns a secret once', () => {
+        pm.expect(res.url).to.eql('https://example.com/indus-os/webhook');
+        pm.expect(res.events).to.eql(['task.assigned', 'document.approved']);
+        pm.expect(res.secret).to.be.a('string').that.has.length.above(0);
+      });
+
+      if (res.id) { pm.collectionVariables.set('webhookId', res.id); }
+    language: "text/javascript"

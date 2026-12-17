@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Get Project Health Report"
+order: 2000
+url: "{{baseUrl}}/reports/project-health"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns raw task counts per project', () => {
+        pm.expect(res).to.be.an('array');
+        for (const row of res) {
+          pm.expect(row).to.have.all.keys(
+            'projectId', 'projectName', 'status', 'totalTasks',
+            'activeTasks', 'doneTasks', 'overdueTasks',
+          );
+          pm.expect(row.totalTasks).to.be.at.least(row.activeTasks + row.doneTasks);
+        }
+      });
+    language: "text/javascript"

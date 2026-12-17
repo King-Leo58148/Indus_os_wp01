@@ -440,12 +440,65 @@ model Organization {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  projects  Project[]
-  taskTypes TaskType[]
-  workflows Workflow[]
-  tasks     Task[]
+  projects    Project[]
+  taskTypes   TaskType[]
+  workflows   Workflow[]
+  tasks       Task[]
+  departments Department[]
+  webhooks    Webhook[]
 
   @@map("organizations")
+}
+
+// Developer 1: Identity & Governance (Permissions Matrix v1 update).
+
+model Department {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, name])
+  @@map("departments")
+}
+
+model Webhook {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  url       String
+  secret    String
+  events    String[]
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  deliveries   WebhookDelivery[]
+
+  @@map("webhooks")
+}
+
+model WebhookDelivery {
+  id          String    @id @default(uuid()) @db.Uuid
+  webhookId   String    @map("webhook_id") @db.Uuid
+  eventType   String    @map("event_type")
+  payload     Json
+  statusCode  Int?      @map("status_code")
+  response    String?
+  attemptedAt DateTime  @default(now()) @map("attempted_at")
+  success     Boolean   @default(false)
+  attempt     Int       @default(1)
+  nextRetryAt DateTime? @map("next_retry_at")
+
+  webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId])
+  @@index([nextRetryAt])
+  @@map("webhook_deliveries")
 }
 
 model Project {

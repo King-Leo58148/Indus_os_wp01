@@ -2098,6 +2098,315 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Create Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/indus-os/webhook\",\n  \"events\": [\"task.assigned\", \"document.approved\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('creates the webhook and returns a secret once', () => {",
+                  "  pm.expect(res.url).to.eql('https://example.com/indus-os/webhook');",
+                  "  pm.expect(res.events).to.eql(['task.assigned', 'document.approved']);",
+                  "  pm.expect(res.secret).to.be.a('string').that.has.length.above(0);",
+                  "});",
+                  "",
+                  "if (res.id) { pm.collectionVariables.set('webhookId', res.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Webhooks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('returns an array of webhooks without the secret field', () => {",
+                  "  pm.expect(res).to.be.an('array');",
+                  "  for (const webhook of res) {",
+                  "    pm.expect(webhook).to.not.have.property('secret');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Webhook",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('deactivates the webhook without exposing the secret', () => {",
+                  "  pm.expect(res.active).to.eql(false);",
+                  "  pm.expect(res).to.not.have.property('secret');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Webhook Deliveries",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}/deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}",
+                "deliveries"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('returns an array of delivery attempts, newest first', () => {",
+                  "  pm.expect(res).to.be.an('array');",
+                  "  for (const delivery of res) {",
+                  "    pm.expect(delivery).to.have.property('attempt');",
+                  "    pm.expect(delivery).to.have.property('success');",
+                  "  }",
+                  "  for (let i = 1; i < res.length; i++) {",
+                  "    const prev = new Date(res[i - 1].attemptedAt).getTime();",
+                  "    const curr = new Date(res[i].attemptedAt).getTime();",
+                  "    pm.expect(prev).to.be.at.least(curr);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reporting",
+      "item": [
+        {
+          "name": "Get Workload Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/workload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "workload"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('returns raw task counts per assignee', () => {",
+                  "  pm.expect(res).to.be.an('array');",
+                  "  for (const row of res) {",
+                  "    pm.expect(row).to.have.all.keys(",
+                  "      'assigneeId', 'notStarted', 'active', 'done', 'closed', 'total',",
+                  "    );",
+                  "    pm.expect(row.total).to.eql(",
+                  "      row.notStarted + row.active + row.done + row.closed,",
+                  "    );",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Project Health Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/project-health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "project-health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('returns raw task counts per project', () => {",
+                  "  pm.expect(res).to.be.an('array');",
+                  "  for (const row of res) {",
+                  "    pm.expect(row).to.have.all.keys(",
+                  "      'projectId', 'projectName', 'status', 'totalTasks',",
+                  "      'activeTasks', 'doneTasks', 'overdueTasks',",
+                  "    );",
+                  "    pm.expect(row.totalTasks).to.be.at.least(row.activeTasks + row.doneTasks);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
