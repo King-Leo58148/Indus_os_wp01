@@ -281,22 +281,22 @@ model Notification {
 }
 
 model SystemSetting {
-  key             String    @id
+  key             String   @id
   value           Json
-  updatedByUserId String?   @map("updated_by_user_id") @db.Uuid
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@map("system_settings")
 }
 
 model IntegrationConnection {
-  id             String            @id @default(uuid()) @db.Uuid
-  provider       String            @unique
-  status         IntegrationStatus @default(DISCONNECTED)
-  lastSyncedAt   DateTime?         @map("last_synced_at")
-  lastError      String?           @map("last_error")
-  createdAt      DateTime          @default(now()) @map("created_at")
-  updatedAt      DateTime          @updatedAt @map("updated_at")
+  id           String            @id @default(uuid()) @db.Uuid
+  provider     String            @unique
+  status       IntegrationStatus @default(DISCONNECTED)
+  lastSyncedAt DateTime?         @map("last_synced_at")
+  lastError    String?           @map("last_error")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
 
   @@map("integration_connections")
 }
@@ -316,13 +316,13 @@ model BackgroundJob {
 }
 
 model Announcement {
-  id              String    @id @default(uuid()) @db.Uuid
-  title           String
-  body            String
-  authorUserId    String    @map("author_user_id") @db.Uuid
-  targetDivision  String?   @map("target_division")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  id             String   @id @default(uuid()) @db.Uuid
+  title          String
+  body           String
+  authorUserId   String   @map("author_user_id") @db.Uuid
+  targetDivision String?  @map("target_division")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
   acknowledgments AnnouncementAcknowledgment[]
 
@@ -331,64 +331,64 @@ model Announcement {
 }
 
 model AnnouncementAcknowledgment {
-  id             String       @id @default(uuid()) @db.Uuid
-  announcementId String       @map("announcement_id") @db.Uuid
-  userId         String       @map("user_id") @db.Uuid
-  acknowledgedAt DateTime     @default(now()) @map("acknowledged_at")
+  id             String   @id @default(uuid()) @db.Uuid
+  announcementId String   @map("announcement_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  acknowledgedAt DateTime @default(now()) @map("acknowledged_at")
 
-  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
 
   @@unique([announcementId, userId])
   @@map("announcement_acknowledgments")
 }
 
 model Discussion {
-  id            String    @id @default(uuid()) @db.Uuid
-  title         String
-  createdByUserId String  @map("created_by_user_id") @db.Uuid
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  id              String   @id @default(uuid()) @db.Uuid
+  title           String
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
-  comments      Comment[]
+  comments Comment[]
 
   @@map("discussions")
 }
 
 model Comment {
-  id           String     @id @default(uuid()) @db.Uuid
-  discussionId String     @map("discussion_id") @db.Uuid
-  authorUserId String     @map("author_user_id") @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
+  discussionId String   @map("discussion_id") @db.Uuid
+  authorUserId String   @map("author_user_id") @db.Uuid
   body         String
-  createdAt    DateTime   @default(now()) @map("created_at")
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  discussion   Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
 
   @@index([discussionId])
   @@map("comments")
 }
 
 model Meeting {
-  id              String              @id @default(uuid()) @db.Uuid
+  id              String   @id @default(uuid()) @db.Uuid
   title           String
   agenda          String?
   notes           String?
   decisions       String?
-  scheduledAt     DateTime            @map("scheduled_at")
-  createdByUserId String              @map("created_by_user_id") @db.Uuid
-  createdAt       DateTime            @default(now()) @map("created_at")
-  updatedAt       DateTime            @updatedAt @map("updated_at")
+  scheduledAt     DateTime @map("scheduled_at")
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
-  participants    MeetingParticipant[]
-  actionItems     ActionItem[]
+  participants MeetingParticipant[]
+  actionItems  ActionItem[]
 
   @@map("meetings")
 }
 
 model MeetingParticipant {
-  meetingId String  @map("meeting_id") @db.Uuid
-  userId    String  @map("user_id") @db.Uuid
+  meetingId String @map("meeting_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
 
-  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@id([meetingId, userId])
   @@map("meeting_participants")
@@ -405,7 +405,7 @@ model ActionItem {
   createdAt      DateTime         @default(now()) @map("created_at")
   updatedAt      DateTime         @updatedAt @map("updated_at")
 
-  meeting        Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@index([meetingId])
   @@index([assigneeUserId])
@@ -440,11 +440,61 @@ model Organization {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  projects  Project[]
-  taskTypes TaskType[]
-  workflows Workflow[]
+  projects    Project[]
+  taskTypes   TaskType[]
+  workflows   Workflow[]
+  departments Department[]
+  webhooks    Webhook[]
 
   @@map("organizations")
+}
+
+// Developer 1: Identity & Governance (Permissions Matrix v1 update).
+
+model Department {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, name])
+  @@map("departments")
+}
+
+model Webhook {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  url       String
+  secret    String
+  events    String[]
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  deliveries   WebhookDelivery[]
+
+  @@map("webhooks")
+}
+
+model WebhookDelivery {
+  id          String   @id @default(uuid()) @db.Uuid
+  webhookId   String   @map("webhook_id") @db.Uuid
+  eventType   String   @map("event_type")
+  payload     Json
+  statusCode  Int?     @map("status_code")
+  response    String?
+  attemptedAt DateTime @default(now()) @map("attempted_at")
+  success     Boolean  @default(false)
+
+  webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId])
+  @@map("webhook_deliveries")
 }
 
 model Project {

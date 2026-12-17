@@ -7,6 +7,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CommunicationModule } from './communication/communication.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { DepartmentsModule } from './departments/departments.module';
 import { DocumentsModule } from './documents/documents.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
@@ -20,6 +21,7 @@ import { RbacModule } from './rbac/rbac.module';
 import { SearchModule } from './search/search.module';
 import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
+import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
   imports: [
@@ -48,6 +50,8 @@ import { UsersModule } from './users/users.module';
     SearchModule,
     CommunicationModule,
     ProjectsModule,
+    DepartmentsModule,
+    WebhooksModule,
   ],
   controllers: [HealthController],
   providers: [

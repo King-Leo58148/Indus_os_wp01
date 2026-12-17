@@ -33,9 +33,10 @@ This README covers everything needed to get the service running locally and to t
    npm run prisma:seed
    ```
    The seed script creates:
-   - Default permissions (`users:view`, `users:invite`, `users:manage`, `roles:manage`, `documents:*`, `audit:view`, `admin:health`, `admin:settings`)
-   - Two roles: `SUPER_ADMIN` (privileged — MFA required) and `EMPLOYEE` (standard, no MFA required by default)
+   - Default permissions (`users:view`, `users:invite`, `users:manage`, `documents:*`, `admin:health`, `admin:settings`) plus the Identity/Org/Audit/Notifications/Webhooks/Reporting catalog from `Indus_PM_05_Permissions_Matrix.txt` (`role.read`/`role.manage`, `audit.read`/`audit.export`, `department.*`, `webhook.*`, `report.*`, etc. — see `src/rbac/identity-permissions.ts`)
+   - Four roles: `SUPER_ADMIN` and `MANAGER` (privileged — MFA required), `EMPLOYEE` and `VIEWER` (standard, no MFA required by default)
    - One seeded admin user: `admin@indus-os.local` / `IndusAdmin!2026` (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` env vars before seeding if you want different credentials)
+   - For the Projects/Tasks module's own grants (`project.*`, `task.*`, `workflow.*`, etc.), also run `npx ts-node prisma/seed-access.ts` and `npx ts-node prisma/seed-tasks.ts` after the main seed.
 
 4. **Run the dev server**
    ```powershell
@@ -74,14 +75,22 @@ All routes are prefixed `/api/v1`.
 | POST | `/documents/:id/versions` | Requires `documents:create` **and** ownership — multipart `file` upload (50 MiB hard cap; the configurable MIME allowlist/size limit from `STORAGE_*` env vars is enforced underneath) |
 | GET | `/documents/:id/download` | Requires `documents:view` — streams the latest uploaded version; 404 if none has been uploaded |
 | POST | `/documents/:id/approvals` | Requires `documents:approve` — `{ decision: "APPROVED"|"REJECTED", comment? }`; only valid while the document is `DRAFT` (409 otherwise); `APPROVED` emits `document.approved` on the event bus, both decisions write an audit record |
-| GET | `/admin/roles` | Requires `roles:manage` — lists roles with their flattened `permissions: string[]` |
-| POST | `/admin/roles` | Requires `roles:manage` — `{ name, description?, isPrivileged? }`; 409 if the name already exists |
-| PUT | `/admin/roles/:id/permissions` | Requires `roles:manage` — `{ permissionCodes: string[] }`; **replaces** the role's entire permission set (400 on an unknown code) |
+| GET | `/admin/roles` | Requires `role.read` — lists roles with their flattened `permissions: string[]` |
+| POST | `/admin/roles` | Requires `role.manage` — `{ name, description?, isPrivileged? }`; 409 if the name already exists |
+| PUT | `/admin/roles/:id/permissions` | Requires `role.manage` — `{ permissionCodes: string[] }`; **replaces** the role's entire permission set (400 on an unknown code) |
 | GET | `/admin/health` | Requires `admin:health` — DB ping, storage `healthCheck()`, and `background_jobs` status counts/most-recent-failure; `status` is `ok` only when DB and storage both succeed |
 | GET | `/admin/integrations` | Requires `admin:health` — `integration_connections` rows (provider/status/lastSyncedAt/lastError only; the schema stores no credentials, so there is nothing to redact) |
 | GET | `/admin/settings` | Requires `admin:settings` — all `system_settings` rows folded into one `{ key: value }` object |
 | PATCH | `/admin/settings` | Requires `admin:settings` — `{ settings: { [key]: value } }`; upserts each key and writes one audit record covering all of them |
-| GET | `/audit` | Requires `audit:view` — `?page&pageSize&actorId&affectedEntity&affectedRecordId&actionType&from&to` (max `pageSize` 100), queries `audit_events` |
+| GET | `/audit` | Requires `audit.read` (ADMIN + MANAGER, not just SUPER_ADMIN) — `?page&pageSize&actorId&affectedEntity&affectedRecordId&actionType&from&to` (max `pageSize` 100), queries `audit_events` |
+| GET | `/departments` | Requires `department.read` |
+| POST | `/departments` | Requires `department.create` — `{ name }`; 409 on a duplicate name within the (single) organization |
+| PATCH | `/departments/:id` | Requires `department.update` — `{ name }` |
+| DELETE | `/departments/:id` | Requires `department.delete` — soft delete, 204 |
+| GET | `/webhooks` | Requires `webhook.read` — `secret` is never included |
+| POST | `/webhooks` | Requires `webhook.create` — `{ url, events: DomainEventName[] }`; response includes the generated `secret` **once** |
+| PATCH | `/webhooks/:id` | Requires `webhook.update` — `{ url?, events?, active? }` |
+| DELETE | `/webhooks/:id` | Requires `webhook.delete` — soft delete + deactivate, 204 |
 | GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
 | POST | `/communication/announcements` | Requires `announcements:create` — `{ title, body, targetDivision? }` |
 | GET | `/communication/announcements` | Requires auth only — `?page&pageSize` |
@@ -95,6 +104,8 @@ All routes are prefixed `/api/v1`.
 | GET | `/communication/meetings/:id` | Requires auth only — includes `participants` and `actionItems` |
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
+
+> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) gets one signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. No retry queue yet (single attempt, recorded in `webhook_deliveries` either way); see `handoffs/PERMISSIONS_MATRIX_V2_UPDATE.md` for that scope cut. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
 
 > **Note:** A plain `EMPLOYEE` account cannot self-enroll MFA — `/auth/mfa/enroll` requires an `mfaChallengeToken`, which login only issues to privileged accounts or accounts that already have MFA enabled. This matches the WP-01 spec ("MFA for privileged accounts"), not a bug.
 

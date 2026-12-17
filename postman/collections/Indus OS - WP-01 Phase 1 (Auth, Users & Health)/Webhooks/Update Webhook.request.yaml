@@ -1,0 +1,26 @@
+$kind: "http-request"
+name: "Update Webhook"
+order: 3000
+url: "{{baseUrl}}/webhooks/{{webhookId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "active": false
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('deactivates the webhook without exposing the secret', () => {
+        pm.expect(res.active).to.eql(false);
+        pm.expect(res).to.not.have.property('secret');
+      });
+    language: "text/javascript"

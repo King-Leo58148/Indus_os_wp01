@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "Create Department"
+order: 1000
+url: "{{baseUrl}}/departments"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "name": "Engineering"
+    }
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the department with the given name', () => {
+        pm.expect(res.name).to.eql('Engineering');
+      });
+
+      if (res.id) { pm.collectionVariables.set('departmentId', res.id); }
+    language: "text/javascript"
