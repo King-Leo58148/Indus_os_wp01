@@ -10,8 +10,10 @@ import { PermissionAction } from '@prisma/client';
  *
  * Left out of this pass (no endpoint yet — add the grant when the endpoint
  * is built, same convention as src/projects/project-permissions.ts):
- * webhook delivery and report.* have catalog entries but nothing calls
- * `@RequirePermissions` with them yet.
+ * report.approval_bottlenecks.read, report.qa_pass_rate.read and
+ * report.export have catalog entries but nothing calls
+ * `@RequirePermissions` with them yet — approval/QA/defect data doesn't
+ * exist in the schema, and export format wasn't asked for.
  */
 export const ADMIN_ROLE = 'SUPER_ADMIN';
 export const MANAGER_ROLE = 'MANAGER';
@@ -63,6 +65,7 @@ export const IDENTITY_PERMISSIONS = [
   ['webhook.create', CREATE, ADMIN_MGR],
   ['webhook.update', EDIT, ADMIN_MGR],
   ['webhook.delete', DELETE, ADMIN_ONLY],
+  ['webhook.delivery.read', VIEW, ADMIN_MGR],
   // Reporting
   ['report.project_health.read', VIEW, EVERYONE],
   ['report.approval_bottlenecks.read', VIEW, ADMIN_MGR_MEM],

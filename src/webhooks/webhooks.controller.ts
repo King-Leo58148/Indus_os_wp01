@@ -49,4 +49,13 @@ export class WebhooksController {
   async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.webhooksService.remove(id);
   }
+
+  @Get(':id/deliveries')
+  @RequirePermissions('webhook.delivery.read')
+  @ApiOperation({
+    summary: 'List recent delivery attempts for a webhook (newest first, up to 50)',
+  })
+  findDeliveries(@Param('id', ParseUUIDPipe) id: string) {
+    return this.webhooksService.findDeliveries(id);
+  }
 }
