@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ProjectsModule } from '../projects/projects.module';
+import { ReviewActionsService } from './review-actions.service';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
 import { TasksController } from './tasks.controller';
@@ -17,6 +18,7 @@ import { TasksService } from './tasks.service';
     TaskUpdatesService,
     TaskReviewerService,
     ReviewsService,
+    ReviewActionsService,
   ],
 })
 export class TasksModule {}
