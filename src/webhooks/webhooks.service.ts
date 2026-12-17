@@ -70,8 +70,15 @@ export class WebhooksService {
   }
 
   private redact(webhook: Webhook): RedactedWebhook {
-    const { secret: _secret, ...rest } = webhook;
-    return rest;
+    return {
+      id: webhook.id,
+      orgId: webhook.orgId,
+      url: webhook.url,
+      events: webhook.events,
+      active: webhook.active,
+      createdAt: webhook.createdAt,
+      deletedAt: webhook.deletedAt,
+    };
   }
 
   private async findActiveOrThrow(id: string): Promise<Webhook> {
