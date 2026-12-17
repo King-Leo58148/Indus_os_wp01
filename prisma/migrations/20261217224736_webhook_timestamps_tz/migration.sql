@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "webhook_deliveries" ALTER COLUMN "attempted_at" SET DATA TYPE TIMESTAMPTZ(6),
+ALTER COLUMN "next_retry_at" SET DATA TYPE TIMESTAMPTZ(6);
+
+-- AlterTable
+ALTER TABLE "webhooks" ALTER COLUMN "created_at" SET DATA TYPE TIMESTAMPTZ(6),
+ALTER COLUMN "deleted_at" SET DATA TYPE TIMESTAMPTZ(6);
