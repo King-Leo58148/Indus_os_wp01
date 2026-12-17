@@ -483,18 +483,21 @@ model Webhook {
 }
 
 model WebhookDelivery {
-  id          String   @id @default(uuid()) @db.Uuid
-  webhookId   String   @map("webhook_id") @db.Uuid
-  eventType   String   @map("event_type")
+  id          String    @id @default(uuid()) @db.Uuid
+  webhookId   String    @map("webhook_id") @db.Uuid
+  eventType   String    @map("event_type")
   payload     Json
-  statusCode  Int?     @map("status_code")
+  statusCode  Int?      @map("status_code")
   response    String?
-  attemptedAt DateTime @default(now()) @map("attempted_at")
-  success     Boolean  @default(false)
+  attemptedAt DateTime  @default(now()) @map("attempted_at")
+  success     Boolean   @default(false)
+  attempt     Int       @default(1)
+  nextRetryAt DateTime? @map("next_retry_at")
 
   webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 
   @@index([webhookId])
+  @@index([nextRetryAt])
   @@map("webhook_deliveries")
 }
 

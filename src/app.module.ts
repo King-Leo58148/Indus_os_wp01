@@ -17,6 +17,7 @@ import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
+import { ReportingModule } from './reporting/reporting.module';
 import { SearchModule } from './search/search.module';
 import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
@@ -52,6 +53,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     ProjectsModule,
     TasksModule,
     WebhooksModule,
+    ReportingModule,
   ],
   controllers: [HealthController],
   providers: [

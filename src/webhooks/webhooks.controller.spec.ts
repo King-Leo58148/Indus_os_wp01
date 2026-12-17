@@ -6,6 +6,7 @@ describe('WebhooksController', () => {
     create: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
+    findDeliveries: jest.fn(),
   };
   let controller: WebhooksController;
 
@@ -44,5 +45,13 @@ describe('WebhooksController', () => {
     await controller.remove('hook-1');
 
     expect(mockWebhooksService.remove).toHaveBeenCalledWith('hook-1');
+  });
+
+  it('findDeliveries calls service.findDeliveries with the param id', async () => {
+    mockWebhooksService.findDeliveries.mockResolvedValue([]);
+
+    await controller.findDeliveries('hook-1');
+
+    expect(mockWebhooksService.findDeliveries).toHaveBeenCalledWith('hook-1');
   });
 });

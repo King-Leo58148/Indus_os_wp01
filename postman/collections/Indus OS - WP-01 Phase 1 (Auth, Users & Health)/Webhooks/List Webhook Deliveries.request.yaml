@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "List Webhook Deliveries"
+order: 4000
+url: "{{baseUrl}}/webhooks/{{webhookId}}/deliveries"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns an array of delivery attempts, newest first', () => {
+        pm.expect(res).to.be.an('array');
+        for (const delivery of res) {
+          pm.expect(delivery).to.have.property('attempt');
+          pm.expect(delivery).to.have.property('success');
+        }
+        for (let i = 1; i < res.length; i++) {
+          const prev = new Date(res[i - 1].attemptedAt).getTime();
+          const curr = new Date(res[i].attemptedAt).getTime();
+          pm.expect(prev).to.be.at.least(curr);
+        }
+      });
+    language: "text/javascript"

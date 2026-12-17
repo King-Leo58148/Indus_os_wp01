@@ -1,0 +1,26 @@
+$kind: "http-request"
+name: "Get Workload Report"
+order: 1000
+url: "{{baseUrl}}/reports/workload"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns raw task counts per assignee', () => {
+        pm.expect(res).to.be.an('array');
+        for (const row of res) {
+          pm.expect(row).to.have.all.keys(
+            'assigneeId', 'notStarted', 'active', 'done', 'closed', 'total',
+          );
+          pm.expect(row.total).to.eql(
+            row.notStarted + row.active + row.done + row.closed,
+          );
+        }
+      });
+    language: "text/javascript"

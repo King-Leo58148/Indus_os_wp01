@@ -8,9 +8,14 @@ describe('WebhooksService', () => {
       create: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       update: jest.fn(),
     },
-    webhookDelivery: { create: jest.fn() },
+    webhookDelivery: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+    },
   };
   let service: WebhooksService;
 
@@ -129,6 +134,116 @@ describe('WebhooksService', () => {
         where: { deletedAt: null, active: true, events: { has: 'task.assigned' } },
       });
       expect(result).toEqual([{ id: 'hook-1' }]);
+    });
+  });
+
+  describe('recordDelivery', () => {
+    const baseInput = {
+      webhookId: 'hook-1',
+      eventType: 'task.assigned',
+      payload: { foo: 'bar' },
+      statusCode: 200,
+      response: 'ok',
+    };
+
+    it('records a successful delivery as attempt 1 with no retry scheduled', async () => {
+      await service.recordDelivery({ ...baseInput, success: true });
+
+      expect(mockPrisma.webhookDelivery.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ attempt: 1, nextRetryAt: null, success: true }),
+      });
+    });
+
+    it('schedules a retry about 1 minute out for a failed delivery', async () => {
+      await service.recordDelivery({ ...baseInput, success: false });
+
+      const { data } = mockPrisma.webhookDelivery.create.mock.calls[0][0];
+      expect(data.attempt).toBe(1);
+      expect(data.nextRetryAt).toBeInstanceOf(Date);
+      const deltaMs = data.nextRetryAt.getTime() - Date.now();
+      expect(deltaMs).toBeGreaterThan(55_000);
+      expect(deltaMs).toBeLessThanOrEqual(60_000);
+    });
+  });
+
+  describe('findDueRetries', () => {
+    it('queries failed deliveries whose next retry is due, including the webhook', async () => {
+      mockPrisma.webhookDelivery.findMany.mockResolvedValue([{ id: 'delivery-1' }]);
+      const now = new Date('2026-12-17T18:00:00.000Z');
+
+      const result = await service.findDueRetries(now);
+
+      expect(mockPrisma.webhookDelivery.findMany).toHaveBeenCalledWith({
+        where: { success: false, nextRetryAt: { lte: now } },
+        include: { webhook: true },
+      });
+      expect(result).toEqual([{ id: 'delivery-1' }]);
+    });
+  });
+
+  describe('recordRetryResult', () => {
+    it('clears nextRetryAt and bumps attempt when the retry succeeds', async () => {
+      await service.recordRetryResult('delivery-1', 1, {
+        statusCode: 200,
+        response: 'ok',
+        success: true,
+      });
+
+      expect(mockPrisma.webhookDelivery.update).toHaveBeenCalledWith({
+        where: { id: 'delivery-1' },
+        data: expect.objectContaining({ attempt: 2, nextRetryAt: null, success: true }),
+      });
+    });
+
+    it('schedules the next backoff step when the retry fails again', async () => {
+      await service.recordRetryResult('delivery-1', 1, {
+        statusCode: null,
+        response: 'ECONNREFUSED',
+        success: false,
+      });
+
+      const { data } = mockPrisma.webhookDelivery.update.mock.calls[0][0];
+      expect(data.attempt).toBe(2);
+      expect(data.nextRetryAt).toBeInstanceOf(Date);
+      const deltaMs = data.nextRetryAt.getTime() - Date.now();
+      expect(deltaMs).toBeGreaterThan(4 * 60_000);
+      expect(deltaMs).toBeLessThanOrEqual(5 * 60_000);
+    });
+
+    it('gives up (no further nextRetryAt) once the backoff schedule is exhausted', async () => {
+      await service.recordRetryResult('delivery-1', 5, {
+        statusCode: null,
+        response: 'ECONNREFUSED',
+        success: false,
+      });
+
+      expect(mockPrisma.webhookDelivery.update).toHaveBeenCalledWith({
+        where: { id: 'delivery-1' },
+        data: expect.objectContaining({ attempt: 6, nextRetryAt: null }),
+      });
+    });
+  });
+
+  describe('findDeliveries', () => {
+    it('throws 404 for an unknown webhook', async () => {
+      mockPrisma.webhook.findUnique.mockResolvedValue(null);
+
+      await expect(service.findDeliveries('missing')).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.webhookDelivery.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns up to 50 deliveries, newest first', async () => {
+      mockPrisma.webhook.findUnique.mockResolvedValue({ id: 'hook-1' });
+      mockPrisma.webhookDelivery.findMany.mockResolvedValue([{ id: 'delivery-1' }]);
+
+      const result = await service.findDeliveries('hook-1');
+
+      expect(mockPrisma.webhookDelivery.findMany).toHaveBeenCalledWith({
+        where: { webhookId: 'hook-1' },
+        orderBy: { attemptedAt: 'desc' },
+        take: 50,
+      });
+      expect(result).toEqual([{ id: 'delivery-1' }]);
     });
   });
 });

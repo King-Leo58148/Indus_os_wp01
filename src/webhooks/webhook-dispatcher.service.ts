@@ -1,19 +1,16 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { createHmac, randomUUID } from 'node:crypto';
 import { Webhook } from '@prisma/client';
 import { DomainEvent, DomainEventName } from '../contracts/interfaces';
 import { EventBusService } from '../events/event-bus.service';
 import { WEBHOOK_EVENT_NAMES } from './dto/webhooks.dto';
+import { sendWebhookRequest } from './webhook-delivery.util';
 import { WebhooksService } from './webhooks.service';
-
-const DELIVERY_TIMEOUT_MS = 5_000;
 
 /**
  * Subscribes to every DomainEventName and delivers a signed HMAC POST to
- * each active webhook registered for that event. Single attempt, no retry
- * queue — see handoffs/PERMISSIONS_MATRIX_V2_UPDATE.md for that scope cut
- * (BackgroundJob already exists in the schema and would be the natural place
- * for retry, if/when that's asked for).
+ * each active webhook registered for that event. A failed first attempt is
+ * picked up and retried by WebhookRetryService (see that file for the
+ * backoff schedule).
  */
 @Injectable()
 export class WebhookDispatcherService implements OnModuleInit {
@@ -53,30 +50,12 @@ export class WebhookDispatcherService implements OnModuleInit {
         ...event.payload,
       },
     };
-    const body = JSON.stringify(payload);
-    const signature = createHmac('sha256', webhook.secret).update(body).digest('hex');
-
-    let statusCode: number | null = null;
-    let response: string | null = null;
-    let success = false;
-    try {
-      const res = await fetch(webhook.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Indus-Signature': `sha256=${signature}`,
-          'X-Indus-Event': eventName,
-          'X-Indus-Delivery': randomUUID(),
-        },
-        body,
-        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-      });
-      statusCode = res.status;
-      response = (await res.text().catch(() => '')).slice(0, 2000);
-      success = res.ok;
-    } catch (err) {
-      response =
-        err instanceof Error ? err.message.slice(0, 2000) : 'Unknown delivery error';
+    const { statusCode, response, success } = await sendWebhookRequest(
+      webhook,
+      eventName,
+      payload,
+    );
+    if (!success) {
       this.logger.warn(
         `Webhook delivery failed for ${webhook.id} (${eventName}): ${response}`,
       );
