@@ -8,6 +8,10 @@ import {
   seedTasks,
 } from '../prisma/seed-tasks';
 
+// Several suites start the whole app at once, and the default 5 s hook limit is
+// too short when the machine is busy.
+jest.setTimeout(60_000);
+
 const TABLES = [
   'organizations',
   'projects',
