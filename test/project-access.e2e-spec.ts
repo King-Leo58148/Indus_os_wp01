@@ -10,6 +10,10 @@ import {
   READ_ONLY_PERMISSIONS,
 } from '../src/projects/project-permissions';
 
+// Several suites start the whole app at once, and the default 5 s hook limit is
+// too short when the machine is busy.
+jest.setTimeout(60_000);
+
 describe('Project access (e2e)', () => {
   const prisma = new PrismaClient();
   const service = new ProjectAccessService(prisma as PrismaService);

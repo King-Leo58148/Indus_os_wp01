@@ -21,13 +21,13 @@ import {
   TaskPageDto,
   TaskResponseDto,
 } from './dto/tasks.dto';
+import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
 const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
 const DEFAULT_LIMIT = 50;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CreateTaskOptions {
   idempotencyKey?: string;
@@ -37,23 +37,6 @@ export interface CreateTaskOptions {
 // Prisma's `contains` passes % and _ to PostgreSQL as wildcards. Escape them, so
 // a search for "100%" finds "100%" and nothing else.
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
-
-// The cursor is the ID of the last task on the page, wrapped so clients treat it
-// as opaque. The next page starts after that task in (created_at, id) order.
-const encodeCursor = (id: string) =>
-  Buffer.from(JSON.stringify({ v: 1, id })).toString('base64url');
-
-function decodeCursor(cursor: string): string {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    if (parsed?.v === 1 && typeof parsed.id === 'string' && UUID.test(parsed.id)) {
-      return parsed.id;
-    }
-  } catch {
-    // Falls through to the error below.
-  }
-  throw new BadRequestException('Invalid cursor');
-}
 
 // The same details give the same hash, whatever order the fields arrive in.
 function hashRequest(dto: CreateTaskDto): string {
