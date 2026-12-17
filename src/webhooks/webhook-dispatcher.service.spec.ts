@@ -26,6 +26,8 @@ describe('WebhookDispatcherService', () => {
     timestamp: '2026-12-17T00:00:00.000Z',
     correlationId: 'corr-1',
     idempotencyKey: 'idem-1',
+    orgId: 'org-1',
+    schemaVersion: '1.0',
     payload: { assigneeId: 'user-2' },
   };
 
