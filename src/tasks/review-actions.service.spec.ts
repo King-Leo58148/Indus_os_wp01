@@ -105,6 +105,7 @@ function setup() {
     checkDueAt: jest.fn().mockReturnValue(new Date('2027-01-01T00:00:00Z')),
     afterRequest: jest.fn(),
   };
+  const gates = { assertReadyForApproval: jest.fn().mockResolvedValue(undefined) };
   prisma.status.findFirst.mockResolvedValue({
     id: 'status-approval',
     name: 'Awaiting Approval',
@@ -115,8 +116,9 @@ function setup() {
     audit,
     notifications,
     approvals as never,
+    gates as never,
   );
-  return { service, prisma, tx, access, audit, notifications, approvals };
+  return { service, prisma, tx, access, audit, notifications, approvals, gates };
 }
 
 describe('ReviewActionsService.complete', () => {
@@ -365,6 +367,53 @@ describe('ReviewActionsService.complete: hand-off to an approver', () => {
     expect(error?.getStatus()).toBe(409);
     expect(JSON.stringify(error?.getResponse())).toContain('approval_not_allowed');
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('checks the gates inside the transaction, after the outcome is saved and before the request', async () => {
+    const { service, tx, approvals, gates } = setup();
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+    const order: string[] = [];
+    tx.review.updateMany.mockImplementation(
+      async () => (order.push('outcome'), { count: 1 }),
+    );
+    gates.assertReadyForApproval.mockImplementation(async () => void order.push('gates'));
+    approvals.handOff.mockImplementation(
+      async () => (order.push('request'), { id: 'a1' }),
+    );
+
+    await service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto);
+
+    expect(order).toEqual(['outcome', 'gates', 'request']);
+    expect(gates.assertReadyForApproval).toHaveBeenCalledWith(tx, reviewRow.task);
+  });
+
+  it('writes nothing after the transaction when a gate refuses (qa_required)', async () => {
+    const { service, tx, approvals, audit, gates } = setup();
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+    gates.assertReadyForApproval.mockRejectedValue(new ConflictException('qa_required'));
+
+    await expect(
+      service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto),
+    ).rejects.toThrow(ConflictException);
+    expect(approvals.handOff).not.toHaveBeenCalled();
+    expect(audit.write).not.toHaveBeenCalled();
+  });
+
+  it('hands off from the QA status too', async () => {
+    const { service, prisma, tx, approvals } = setup();
+    prisma.review.findFirst.mockResolvedValue({
+      ...reviewRow,
+      reviewType: 'QA',
+      task: {
+        ...reviewRow.task,
+        status: { ...reviewRow.task.status, name: 'QA', isReview: false, isQa: true },
+      },
+    });
+    tx.review.findUniqueOrThrow.mockResolvedValue(decidedRow);
+
+    await service.complete(asUser('reviewer-1'), reviewRow.id, handOffDto);
+
+    expect(approvals.handOff).toHaveBeenCalled();
   });
 
   it('answers 409 when the workflow has no approval status', async () => {

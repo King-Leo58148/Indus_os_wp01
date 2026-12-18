@@ -17,6 +17,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { MANAGER_ROLE } from '../projects/project-permissions';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { toApproval } from './approval.mapper';
+import { GatesService } from './gates.service';
 import { decodeCursor, encodeCursor } from './cursor';
 import {
   ApprovalPageDto,
@@ -47,6 +48,7 @@ export interface ApprovalTask {
   title: string;
   assigneeId: string | null;
   reviewerId: string | null;
+  taskTypeId: string | null;
   statusId: string;
   version: number;
   status: { id: string; name: string; category: StatusCategory; workflowId: string };
@@ -70,6 +72,7 @@ export class ApprovalsService {
     private readonly auditWriter: IAuditWriter,
     @Inject(CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER)
     private readonly notifications: INotificationPublisher,
+    private readonly gates: GatesService,
   ) {}
 
   async create(
@@ -208,7 +211,7 @@ export class ApprovalsService {
 
   /** The checks on an approver, shared by the request and the hand-off. */
   async checkApprover(
-    task: Pick<ApprovalTask, 'projectId' | 'assigneeId' | 'reviewerId'>,
+    task: Pick<ApprovalTask, 'projectId' | 'assigneeId' | 'reviewerId' | 'taskTypeId'>,
     requesterId: string,
     approverId: string,
     alsoNot: string[] = [],
@@ -233,12 +236,23 @@ export class ApprovalsService {
     if (block === 'VIEWER') {
       throw new BadRequestException('approverId cannot be a viewer');
     }
-    const manager = await this.prisma.userRole.findFirst({
-      where: { userId: approverId, role: { name: MANAGER_ROLE, deletedAt: null } },
+    // The approval-authority matrix (the lead, 18 Dec 2026): the project's gate
+    // rule names the approver or the role approvers hold. Without one, the
+    // approver must hold the manager role (default G-A).
+    const gate = await this.gates.gateFor(task);
+    if (gate.approverUserId && approverId !== gate.approverUserId) {
+      throw new UnprocessableEntityException(
+        "approverId must be the approver named in the project's gate rule",
+      );
+    }
+    if (gate.approverUserId) return;
+    const roleName = gate.approverRole ?? MANAGER_ROLE;
+    const holder = await this.prisma.userRole.findFirst({
+      where: { userId: approverId, role: { name: roleName, deletedAt: null } },
       select: { userId: true },
     });
-    if (!manager) {
-      throw new BadRequestException('approverId must hold the manager role');
+    if (!holder) {
+      throw new BadRequestException(`approverId must hold the ${roleName} role`);
     }
   }
 

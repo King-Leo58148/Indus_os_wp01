@@ -10,8 +10,11 @@ import { Prisma, PrismaClient, StatusCategory, TransitionKind } from '@prisma/cl
 
 export const ORGANIZATION = { slug: 'indus-dynamics', name: 'Indus Dynamics' };
 
+// The four types the technical lead confirmed (18 Dec 2026).
 export const TASK_TYPES = [
   { code: 'feature', name: 'Feature' },
+  { code: 'bug', name: 'Bug' },
+  { code: 'task', name: 'Task' },
   { code: 'release', name: 'Release' },
 ];
 

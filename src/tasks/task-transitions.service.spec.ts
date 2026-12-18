@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { parseIfMatch } from './task-concurrency';
+import { GatesService } from './gates.service';
 import { TaskTransitionsService } from './task-transitions.service';
 
 const now = new Date('2026-12-17T08:00:00Z');
@@ -48,16 +49,25 @@ const rule = {
 };
 
 function setup() {
+  // The real gates, reading from the same fakes inside and outside the
+  // transaction. Defaults: no gate rule, passed reviews, no approval.
+  const gateReads = {
+    gateRule: { findUnique: jest.fn().mockResolvedValue(null) },
+    taskType: { findUnique: jest.fn().mockResolvedValue({ code: 'feature' }) },
+    review: { findFirst: jest.fn().mockResolvedValue({ status: 'PASSED' }) },
+    taskApprovalRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+  };
   const tx = {
+    ...gateReads,
     task: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: jest.fn().mockResolvedValue(moved),
     },
     activityEvent: { create: jest.fn() },
     idempotencyKey: { create: jest.fn() },
-    taskApprovalRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = {
+    ...gateReads,
     task: { findFirst: jest.fn().mockResolvedValue(task) },
     status: { findUnique: jest.fn().mockResolvedValue(inReview) },
     transitionRule: { findFirst: jest.fn().mockResolvedValue(rule) },
@@ -72,6 +82,7 @@ function setup() {
     access as never,
     audit,
     eventBus as never,
+    new GatesService(prisma as never),
   );
   return { service, prisma, tx, access, audit, eventBus };
 }
@@ -292,10 +303,12 @@ describe('TaskTransitionsService.transition', () => {
 
       await service.transition(user, 'task-1', { statusId: done.id }, opts);
 
-      expect(tx.taskApprovalRequest.findFirst).toHaveBeenCalledWith({
-        where: { taskId: 'task-1' },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      });
+      expect(tx.taskApprovalRequest.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { taskId: 'task-1' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      );
       expect(tx.task.updateMany.mock.calls[0][0].data).toMatchObject({
         statusId: done.id,
         completedAt: expect.any(Date),
@@ -317,6 +330,37 @@ describe('TaskTransitionsService.transition', () => {
         expect(audit.write).not.toHaveBeenCalled();
       },
     );
+
+    it('answers 409 qa_required when QA is required and has not passed, and moves nothing', async () => {
+      const { service, prisma, tx } = complete();
+      tx.taskApprovalRequest.findFirst.mockResolvedValue({ status: 'APPROVED' });
+      prisma.review.findFirst.mockImplementation(async ({ where }) =>
+        where.reviewType === 'QA' ? { status: 'FAILED' } : { status: 'PASSED' },
+      );
+
+      expect(
+        await codeOf(service.transition(user, 'task-1', { statusId: done.id }, opts)),
+      ).toBe('qa_required');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("completes from review when the project's gate rule needs no approval", async () => {
+      const { service, prisma, tx } = setup();
+      prisma.task.findFirst.mockResolvedValue({ ...task, taskTypeId: 'type-task' });
+      prisma.status.findUnique.mockResolvedValue(done);
+      prisma.gateRule.findUnique.mockResolvedValue({
+        requiresQa: false,
+        requiresReview: true,
+        requiresApproval: false,
+        approverUserId: null,
+        approverRole: null,
+      });
+
+      await service.transition(user, 'task-1', { statusId: done.id }, opts);
+
+      expect(tx.task.updateMany).toHaveBeenCalled();
+      expect(tx.taskApprovalRequest.findFirst).not.toHaveBeenCalled();
+    });
 
     it('does not stamp completedAt on a move that is not a completion', async () => {
       const { service, tx } = setup();

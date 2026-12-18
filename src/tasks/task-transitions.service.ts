@@ -8,19 +8,14 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import {
-  Prisma,
-  Status,
-  StatusCategory,
-  TaskApprovalStatus,
-  TransitionKind,
-} from '@prisma/client';
+import { Prisma, Status, StatusCategory, TransitionKind } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { DomainEventName, IAuditWriter, IEventBus } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ALL_PERMISSIONS, ProjectPermission } from '../projects/project-permissions';
+import { GatesService } from './gates.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { ReasonDto, TaskResponseDto, TransitionTaskDto } from './dto/tasks.dto';
 import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
@@ -81,6 +76,7 @@ export class TaskTransitionsService {
     private readonly auditWriter: IAuditWriter,
     @Inject(CONTRACTS_TOKENS.EVENT_BUS)
     private readonly eventBus: IEventBus,
+    private readonly gates: GatesService,
   ) {}
 
   /** Moves a task to the status asked for, if a transition rule allows it. */
@@ -198,17 +194,20 @@ export class TaskTransitionsService {
       );
     }
 
-    // Completing a task needs an approved approval request (PR 7.3). The rule is
-    // the same for every task type until Q19 says which types need which gate.
-    // Only a task waiting in the approval status can be completed; the approval
-    // itself is checked again inside the write.
-    const completing = target.category === StatusCategory.DONE;
-    if (completing && !task.status.isApproval) {
-      throw conflict(
-        'approval_required',
-        'The task needs an approved approval request before it can be completed',
-      );
-    }
+    // Completing a task must pass its gates (PRs 6.3 and 7.3): an approved
+    // latest approval request when approval is required, and passed QA and
+    // review when those are. Checked here to fail fast, and again inside the
+    // write, where the task row is locked.
+    const completing =
+      target.category === StatusCategory.DONE
+        ? {
+            id: task.id,
+            projectId: task.projectId,
+            taskTypeId: task.taskTypeId,
+            status: { isApproval: task.status.isApproval },
+          }
+        : undefined;
+    if (completing) await this.gates.assertCanComplete(this.prisma, completing);
 
     let updated: TaskResponseDto;
     try {
@@ -288,7 +287,7 @@ export class TaskTransitionsService {
     version: number;
     from: { id: string; name: string };
     to: { id: string; name: string };
-    completing?: boolean;
+    completing?: Parameters<GatesService['assertCanComplete']>[1];
     ruleId: string;
     reason?: string;
     idempotency?: { key: string; requestHash: string };
@@ -332,20 +331,10 @@ export class TaskTransitionsService {
         throw staleVersion();
       }
       if (completing) {
-        // The write above holds the task row, and a new request locks it too,
-        // so the latest request cannot change under this check. A rejected,
-        // cancelled or pending latest request, or none, stops the completion
-        // and the whole transaction is rolled back.
-        const latest = await tx.taskApprovalRequest.findFirst({
-          where: { taskId },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        });
-        if (latest?.status !== TaskApprovalStatus.APPROVED) {
-          throw conflict(
-            'approval_required',
-            'The task needs an approved approval request before it can be completed',
-          );
-        }
+        // The write above holds the task row, and a new approval request locks
+        // it too, so the gates cannot change under this check. A failure rolls
+        // the whole move back.
+        await this.gates.assertCanComplete(tx, completing);
       }
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
