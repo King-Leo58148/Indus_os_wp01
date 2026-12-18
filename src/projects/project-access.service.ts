@@ -77,6 +77,33 @@ export class ProjectAccessService {
   }
 
   /**
+   * Whether the user's organisation roles grant a permission that is not tied
+   * to one project, such as project.create. Admins hold every permission; an
+   * organisation viewer only the read-only ones. Project roles do not count.
+   */
+  async canInOrganisation(
+    user: AccessUser,
+    permission: ProjectPermission,
+  ): Promise<boolean> {
+    if (user.roles.includes(ADMIN_ROLE)) return true;
+    if (user.roles.includes(VIEWER_ROLE) && !READ_ONLY_PERMISSIONS.has(permission)) {
+      return false;
+    }
+    const roleNames = user.roles.filter(
+      (name) => name !== PROJECT_ADMIN_ROLE && name !== PROJECT_MEMBER_ROLE,
+    );
+    if (roleNames.length === 0) return false;
+    const grant = await this.prisma.rolePermission.findFirst({
+      where: {
+        role: { name: { in: roleNames }, deletedAt: null },
+        permission: { code: permission },
+      },
+      select: { roleId: true },
+    });
+    return grant !== null;
+  }
+
+  /**
    * The projects whose tasks the user may read: 'all' for an admin, otherwise the
    * IDs of the projects where they hold task.read. Deleted projects are left out
    * of the IDs; the caller must also exclude them when the answer is 'all'.

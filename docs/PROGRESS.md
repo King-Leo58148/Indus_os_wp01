@@ -98,3 +98,13 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Branch `feature/tasks-2.3-delete`, from `a2b7967`. No migration. `DELETE /tasks/{id}` (204, soft, `task.delete`, `If-Match`, 409 `open_subtasks`).
 - Open for the lead: type changes through PATCH change the gates (decisions file, "PR 2.3: delete").
 - Checks (throwaway Postgres `localhost:55432`, database `indus_d2`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 587; e2e 650 (15 suites; 15 new delete cases in `tasks-update`).
+
+## Assignments with history: skipped (18 Dec 2026)
+
+- Not defined in any document; question recorded for the lead in the decisions file.
+
+## Minimum project endpoints (18 Dec 2026)
+
+- PR #36 (2.3 delete) merged into `feature/tasks-remaining` at `d93c359`, CI green.
+- Branch `feature/projects-minimum-endpoints`, from `d93c359`. No migration. `POST /projects`, `GET`/`POST /projects/{id}/members`, `POST /projects/{id}/lists` in `src/projects`; `ProjectAccessService.canInOrganisation`. Defaults: decisions file, "Minimum project endpoints".
+- Checks (throwaway Postgres `localhost:55432`, database `indus_p2`): schema diff 0; lint, format, typecheck, build clean; unit 607; e2e 670 (16 suites; new suite `projects`, 20 tests).
