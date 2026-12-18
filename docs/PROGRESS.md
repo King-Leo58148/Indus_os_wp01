@@ -54,3 +54,11 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Route: `POST /approvals/{id}/decisions` (200). Reads gain `decisions[]`. Defaults: decisions file, "PR 7.2".
 - Checks (throwaway Postgres `localhost:55432`, database `indus_t72b`): migrations from empty, schema diff 0; lint, format, typecheck, build clean; unit 477; e2e 573 (13 suites, 20 new), after merging main (PR #27); at-main database also diff 0. Existing approvals suite teardown now deletes decisions first.
 - Skipped: nothing. Untested: a database-level immutability trigger (not built).
+
+## PR 7.3: the Done gate (18 Dec 2026)
+
+- Branch `feature/tasks-7.3-done-gate`, from `feature/tasks-remaining` at `b2e1d1c`. Target: `feature/tasks-remaining`. No migration.
+- `POST /tasks/{id}/transitions` into a Done status: allowed only from Awaiting Approval with the latest approval request APPROVED (checked inside the transaction), else 409 `approval_required`; stamps `completed_at`.
+- NOT built: `gate_rules` and any per-type gate, because Q19 has no recorded default. Skipped and recorded for the lead.
+- Checks (throwaway Postgres `localhost:55432`, database `indus_p73`, after merging main): lint, format, typecheck, build clean; unit 521; e2e 580 (13 suites; 7 new transition cases).
+- Defaults: decisions file, "PR 7.3".

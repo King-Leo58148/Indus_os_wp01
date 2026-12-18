@@ -8,7 +8,13 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, Status, StatusCategory, TransitionKind } from '@prisma/client';
+import {
+  Prisma,
+  Status,
+  StatusCategory,
+  TaskApprovalStatus,
+  TransitionKind,
+} from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { DomainEventName, IAuditWriter, IEventBus } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
@@ -192,9 +198,12 @@ export class TaskTransitionsService {
       );
     }
 
-    // No approvals exist yet, so nothing can satisfy this gate. It must keep
-    // refusing until approvals do (PR 7.3), whatever task type this is.
-    if (target.category === StatusCategory.DONE) {
+    // Completing a task needs an approved approval request (PR 7.3). The rule is
+    // the same for every task type until Q19 says which types need which gate.
+    // Only a task waiting in the approval status can be completed; the approval
+    // itself is checked again inside the write.
+    const completing = target.category === StatusCategory.DONE;
+    if (completing && !task.status.isApproval) {
       throw conflict(
         'approval_required',
         'The task needs an approved approval request before it can be completed',
@@ -211,6 +220,7 @@ export class TaskTransitionsService {
         version,
         from: task.status,
         to: target,
+        completing,
         ruleId: rule.id,
         reason,
         idempotency: idempotencyKey ? { key: idempotencyKey, requestHash } : undefined,
@@ -278,12 +288,24 @@ export class TaskTransitionsService {
     version: number;
     from: { id: string; name: string };
     to: { id: string; name: string };
+    completing?: boolean;
     ruleId: string;
     reason?: string;
     idempotency?: { key: string; requestHash: string };
   }): Promise<TaskResponseDto> {
-    const { kind, user, taskId, orgId, version, from, to, ruleId, reason, idempotency } =
-      input;
+    const {
+      kind,
+      user,
+      taskId,
+      orgId,
+      version,
+      from,
+      to,
+      completing,
+      ruleId,
+      reason,
+      idempotency,
+    } = input;
     const route = ROUTES[kind];
     return this.prisma.$transaction(async (tx) => {
       // The version is checked again in the write itself, so two changes made
@@ -293,6 +315,7 @@ export class TaskTransitionsService {
         data: {
           statusId: to.id,
           version: { increment: 1 },
+          ...(completing && { completedAt: new Date() }),
           ...(kind === TransitionKind.CANCEL && {
             cancelledAt: new Date(),
             cancelReason: reason,
@@ -307,6 +330,22 @@ export class TaskTransitionsService {
       });
       if (changed.count !== 1) {
         throw staleVersion();
+      }
+      if (completing) {
+        // The write above holds the task row, and a new request locks it too,
+        // so the latest request cannot change under this check. A rejected,
+        // cancelled or pending latest request, or none, stops the completion
+        // and the whole transaction is rolled back.
+        const latest = await tx.taskApprovalRequest.findFirst({
+          where: { taskId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        });
+        if (latest?.status !== TaskApprovalStatus.APPROVED) {
+          throw conflict(
+            'approval_required',
+            'The task needs an approved approval request before it can be completed',
+          );
+        }
       }
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },

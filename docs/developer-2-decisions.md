@@ -351,3 +351,15 @@ Temporary defaults, to be confirmed:
 - Table `approval_decisions` (document 02 name). Responses gain `decisions[]` (id, decidedBy, decision, comment, decidedAt), oldest first, on every read (G13).
 - Activity events `task.approval_decided` (metadata: approvalId, decision, override, comment) plus `task.cancelled` or `task.status_changed` when the task moves. Audit `APPROVAL_DECIDED` or `APPROVAL_DECIDED_OVERRIDE`. The requester gets a PROJECT_UPDATE notice (not when they are the actor).
 - The QA gate before approval stays skipped (known gap).
+
+## PR 7.3: the Done gate (18 Dec 2026)
+
+Built in the smallest form the documents allow. NOT built, because Q19 (which task types need review, QA or approval) has no recorded default: the `gate_rules` table and any per-type gate. No migration in this PR. Q4, Q17 and Q22 are covered by the answers already recorded (one approver per sub-team; the manager approves last).
+
+Temporary defaults:
+- Moving a task to a Done status through `/transitions` is allowed only when the task is in the approval status (Awaiting Approval) AND its latest approval request (newest `created_at`, then id) is APPROVED. This applies to every task type, as it did before (N6: a task with no type is gated too). From any other status the answer stays 409 `approval_required`.
+- The approval is checked again inside the write, after the version-guarded update has locked the task row. A new request locks the same row, so the latest request cannot change between the check and the write. If the check fails, the whole move is rolled back (no history, no audit).
+- Q22: only the latest request counts, so an older approval never satisfies a later pending, rejected, cancelled or changes-requested request. After changes are requested the task leaves Awaiting Approval, so a new review and a new request are needed (G-C); an earlier approval cannot carry over.
+- Completing a task now stamps `completed_at` (reopen already cleared it).
+- Entering Awaiting Approval still happens only through a passed review (PR 7.1), not through `/transitions` (W2 is met by the hand-off). Gate skip (7.4) is not mine now.
+- Not in the API file: the Done gate rule above.
