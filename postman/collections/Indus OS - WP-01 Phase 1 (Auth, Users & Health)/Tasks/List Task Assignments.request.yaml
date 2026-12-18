@@ -1,0 +1,19 @@
+$kind: "http-request"
+name: "List Task Assignments"
+order: 600
+url: "{{baseUrl}}/tasks/{{taskId}}/assignments"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('lists the history, newest first', () => {
+        pm.expect(res.data).to.be.an('array').that.is.not.empty;
+        pm.expect(res.data[0].assigneeId).to.eql(pm.collectionVariables.get('memberUserId'));
+      });
+    language: "text/javascript"

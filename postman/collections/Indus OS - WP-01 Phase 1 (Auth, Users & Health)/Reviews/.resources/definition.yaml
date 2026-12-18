@@ -1,0 +1,6 @@
+$kind: "collection"
+name: "Reviews"
+order: 6100
+description: |-
+  Reviews on the task created in Tasks. You are the reviewer (set by
+  Change Task Reviewer), so completing the review runs as you.

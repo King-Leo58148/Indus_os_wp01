@@ -1,0 +1,30 @@
+$kind: "http-request"
+name: "Create Task"
+order: 100
+url: "{{baseUrl}}/tasks"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"projectId\": \"{{projectId}}\",\n  \"listId\": \"{{listId}}\",\n  \"taskTypeId\": \"{{taskTypeId}}\",\n  \"title\": \"Postman demo task\",\n  \"description\": \"Created by the Postman collection\",\n  \"priority\": \"HIGH\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the task at version 1 in this project', () => {
+        pm.expect(res.projectId).to.eql(pm.collectionVariables.get('projectId'));
+        pm.expect(res.title).to.eql('Postman demo task');
+        pm.expect(res.priority).to.eql('HIGH');
+        pm.expect(res.status).to.include.keys('id', 'name', 'category');
+        pm.expect(res.version).to.be.a('number');
+      });
+
+      if (res.id) { pm.collectionVariables.set('taskId', res.id); }
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"

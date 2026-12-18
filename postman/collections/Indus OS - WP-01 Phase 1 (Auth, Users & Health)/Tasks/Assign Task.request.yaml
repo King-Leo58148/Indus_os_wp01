@@ -1,0 +1,28 @@
+$kind: "http-request"
+name: "Assign Task"
+order: 500
+url: "{{baseUrl}}/tasks/{{taskId}}/assignments"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+  If-Match: "{{taskVersion}}"
+body:
+  type: "json"
+  content: "{\n  \"assigneeId\": \"{{memberUserId}}\",\n  \"reason\": \"Picking this up for the demo\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('records the assignment and returns the task', () => {
+        pm.expect(res.assigneeId).to.eql(pm.collectionVariables.get('memberUserId'));
+        pm.expect(res.via).to.eql('assignment');
+        pm.expect(res.task.assigneeId).to.eql(pm.collectionVariables.get('memberUserId'));
+      });
+
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"

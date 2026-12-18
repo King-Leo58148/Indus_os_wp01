@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Get Gate Rules"
+order: 5000
+url: "{{baseUrl}}/projects/{{projectId}}/gate-rules"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns an effective rule per task type', () => {
+        pm.expect(res.data).to.be.an('array').that.is.not.empty;
+        res.data.forEach((r) => {
+          pm.expect(r).to.include.keys('taskTypeId', 'requiresQa', 'requiresReview', 'requiresApproval', 'configured');
+        });
+      });
+
+      if (res.data && res.data.length) { pm.collectionVariables.set('taskTypeId', res.data[0].taskTypeId); }
+    language: "text/javascript"

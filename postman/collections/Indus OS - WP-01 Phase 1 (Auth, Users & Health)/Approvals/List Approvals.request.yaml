@@ -1,0 +1,18 @@
+$kind: "http-request"
+name: "List Approvals"
+order: 3000
+url: "{{baseUrl}}/approvals?status=PENDING"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('returns a page of approvals', () => {
+        const res = pm.response.json();
+        pm.expect(res.data).to.be.an('array');
+        pm.expect(res).to.have.property('next_cursor');
+      });
+    language: "text/javascript"

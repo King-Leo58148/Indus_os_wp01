@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Add Project Member"
+order: 2000
+url: "{{baseUrl}}/projects/{{projectId}}/members"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"userId\": \"{{memberUserId}}\",\n  \"role\": \"MEMBER\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('adds the user as a member', () => {
+        pm.expect(res.userId).to.eql(pm.collectionVariables.get('memberUserId'));
+        pm.expect(res.role).to.eql('MEMBER');
+      });
+    language: "text/javascript"

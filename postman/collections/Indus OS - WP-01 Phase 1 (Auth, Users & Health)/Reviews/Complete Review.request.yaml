@@ -1,0 +1,24 @@
+$kind: "http-request"
+name: "Complete Review"
+order: 7000
+url: "{{baseUrl}}/reviews/{{reviewId}}/complete"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"status\": \"PASSED\",\n  \"summary\": \"Looks good.\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('passes the review without an approval hand-off', () => {
+        pm.expect(res.status).to.eql('PASSED');
+        pm.expect(res.completedBy).to.eql(pm.collectionVariables.get('myUserId'));
+        pm.expect(res.approval).to.be.null;
+      });
+    language: "text/javascript"

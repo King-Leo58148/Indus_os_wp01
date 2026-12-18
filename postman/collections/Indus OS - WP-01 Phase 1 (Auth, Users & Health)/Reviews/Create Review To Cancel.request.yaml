@@ -1,0 +1,19 @@
+$kind: "http-request"
+name: "Create Review To Cancel"
+order: 8000
+url: "{{baseUrl}}/tasks/{{taskId}}/reviews"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"reviewType\": \"SECURITY\",\n  \"reviewerId\": \"{{myUserId}}\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+      if (res.id) { pm.collectionVariables.set('cancelReviewId', res.id); }
+    language: "text/javascript"
