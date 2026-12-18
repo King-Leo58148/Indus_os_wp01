@@ -107,3 +107,4 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 
 - PR #36 (2.3 delete) merged into `feature/tasks-remaining` at `d93c359`, CI green.
 - Branch `feature/projects-minimum-endpoints`, from `d93c359`. No migration. `POST /projects`, `GET`/`POST /projects/{id}/members`, `POST /projects/{id}/lists` in `src/projects`; `ProjectAccessService.canInOrganisation`. Defaults: decisions file, "Minimum project endpoints".
+- Checks (throwaway Postgres `localhost:55432`, database `indus_p2`): schema diff 0; lint, format, typecheck, build clean; unit 607; e2e 670 (16 suites; new suite `projects`, 20 tests).
