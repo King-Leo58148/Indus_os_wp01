@@ -81,4 +81,5 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
   Rollback: `DROP TABLE "gate_rules";` and delete its `_prisma_migrations` row.
 - Routes: `GET`/`PUT /projects/{id}/gate-rules`. Gates on the hand-off and on Done; approver from the gate rule. Defaults and rules: decisions file, "PR 6.3"; the lead's confirmed decisions are recorded there too.
 - Existing e2e tests updated, not weakened: hand-off and Done tests on Feature tasks now add the passed QA and technical reviews the gates require; the seed test expects four types; one message now names the role (`MANAGER role`).
+- Checks (throwaway Postgres `localhost:55432`, databases `indus_g1` empty and `indus_g1m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 564; e2e 612 (14 suites; new suite `tasks-gate-rules`). Mutation: removing the QA check fails 3 unit tests.
 - Open: the minimum fields of Developer 3's QA event (not in the lead's message).
