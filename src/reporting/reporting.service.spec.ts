@@ -112,4 +112,70 @@ describe('ReportingService', () => {
       ]);
     });
   });
+
+  describe('getApprovalBottlenecks', () => {
+    it('counts approvals per project by outcome, and pending-and-overdue', async () => {
+      const now = new Date();
+      const past = new Date(now.getTime() - 86_400_000);
+      const future = new Date(now.getTime() + 86_400_000);
+
+      mockPrisma.project.findMany.mockResolvedValue([
+        {
+          id: 'project-1',
+          name: 'Project One',
+          tasks: [
+            {
+              approvals: [
+                { status: 'PENDING', dueAt: past },
+                { status: 'PENDING', dueAt: future },
+                { status: 'APPROVED', dueAt: past },
+                { status: 'REJECTED', dueAt: past },
+                { status: 'CHANGES_REQUESTED', dueAt: past },
+                { status: 'CANCELLED', dueAt: past },
+              ],
+            },
+            { approvals: [{ status: 'PENDING', dueAt: null }] },
+          ],
+        },
+      ]);
+
+      const result = await service.getApprovalBottlenecks();
+
+      expect(result).toEqual([
+        {
+          projectId: 'project-1',
+          projectName: 'Project One',
+          pendingApprovals: 3,
+          overduePendingApprovals: 1,
+          approvedCount: 1,
+          rejectedCount: 1,
+          changesRequestedCount: 1,
+          cancelledCount: 1,
+          totalApprovals: 7,
+        },
+      ]);
+    });
+
+    it('returns zeroed counts for a project with no approvals', async () => {
+      mockPrisma.project.findMany.mockResolvedValue([
+        { id: 'project-1', name: 'Empty', tasks: [{ approvals: [] }] },
+      ]);
+
+      const result = await service.getApprovalBottlenecks();
+
+      expect(result).toEqual([
+        {
+          projectId: 'project-1',
+          projectName: 'Empty',
+          pendingApprovals: 0,
+          overduePendingApprovals: 0,
+          approvedCount: 0,
+          rejectedCount: 0,
+          changesRequestedCount: 0,
+          cancelledCount: 0,
+          totalApprovals: 0,
+        },
+      ]);
+    });
+  });
 });

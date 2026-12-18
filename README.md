@@ -95,6 +95,7 @@ All routes are prefixed `/api/v1`.
 | POST | `/webhooks/github` | **Public** (no bearer token — GitHub can't supply one) — verifies `X-Hub-Signature-256` against `GITHUB_WEBHOOK_SECRET`; 401 on a bad/missing signature, 503 if that env var isn't set. On success, upserts the `github` row in `integration_connections` (`status: CONNECTED`, `lastSyncedAt`) |
 | GET | `/reports/workload` | Requires `report.workload.read` — raw task counts per assignee by status category (`notStarted/active/done/closed/total`). Operational counts only, not a scoring formula; see note below |
 | GET | `/reports/project-health` | Requires `report.project_health.read` — raw per-project counts (`totalTasks/activeTasks/doneTasks/overdueTasks`). Same scope note applies |
+| GET | `/reports/approval-bottlenecks` | Requires `report.approval_bottlenecks.read` — raw per-project approval counts by outcome (`pendingApprovals/overduePendingApprovals/approvedCount/rejectedCount/changesRequestedCount/cancelledCount/totalApprovals`). Same scope note applies; `qa-pass-rate` stays unbuilt (no QA/defect table exists yet) |
 | GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
 | POST | `/communication/announcements` | Requires `announcements:create` — `{ title, body, targetDivision? }` |
 | GET | `/communication/announcements` | Requires auth only — `?page&pageSize` |
@@ -121,7 +122,12 @@ All routes are prefixed `/api/v1`.
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module
 > dashboards combining QA outcomes with task/project data), which the
 > Developer 2 plan assigns to Dev 3. Confirm this split with Dev 2/Dev 3
-> before either side builds further on it.
+> before either side builds further on it. `approval-bottlenecks` is now
+> built (`pendingApprovals`/`overduePendingApprovals`/`approvedCount`/
+> `rejectedCount`/`changesRequestedCount`/`cancelledCount`/`totalApprovals`
+> per project) now that Dev 2's `TaskApprovalRequest` table exists in
+> `main` — raw counts only, same no-scoring rule. `qa-pass-rate` stays
+> unbuilt: no QA/defect table exists anywhere in the schema yet (Dev 3).
 
 > **Note:** `department.*` permission codes are defined in the Permissions
 > Matrix but intentionally not seeded or enforced by any Dev 1 endpoint. The

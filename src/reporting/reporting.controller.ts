@@ -28,4 +28,14 @@ export class ReportingController {
   getProjectHealth() {
     return this.reportingService.getProjectHealth();
   }
+
+  @Get('approval-bottlenecks')
+  @RequirePermissions('report.approval_bottlenecks.read')
+  @ApiOperation({
+    summary:
+      'Approval counts per project by outcome, plus pending-and-overdue (raw counts, not a bottleneck score)',
+  })
+  getApprovalBottlenecks() {
+    return this.reportingService.getApprovalBottlenecks();
+  }
 }

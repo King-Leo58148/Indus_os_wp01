@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { TaskApprovalStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface WorkloadRow {
@@ -20,12 +21,24 @@ export interface ProjectHealthRow {
   overdueTasks: number;
 }
 
+export interface ApprovalBottleneckRow {
+  projectId: string;
+  projectName: string;
+  pendingApprovals: number;
+  overduePendingApprovals: number;
+  approvedCount: number;
+  rejectedCount: number;
+  changesRequestedCount: number;
+  cancelledCount: number;
+  totalApprovals: number;
+}
+
 /**
- * Raw task/project counts only — not the approved risk-score, capacity or
- * health formulas. Those are an explicit open decision (leadership's risk
- * register: "do not invent ... KPI formulas") pending Product Owner
- * sign-off. approval_bottlenecks/qa_pass_rate aren't here at all: there's
- * no Approval/Review/Defect table in the schema yet.
+ * Raw task/project/approval counts only — not the approved risk-score,
+ * capacity or health formulas. Those are an explicit open decision
+ * (leadership's risk register: "do not invent ... KPI formulas") pending
+ * Product Owner sign-off. qa_pass_rate isn't here at all: there's no
+ * QA/Defect table in the schema yet.
  */
 @Injectable()
 export class ReportingService {
@@ -109,6 +122,67 @@ export class ReportingService {
         activeTasks,
         doneTasks,
         overdueTasks,
+      };
+    });
+  }
+
+  async getApprovalBottlenecks(): Promise<ApprovalBottleneckRow[]> {
+    const projects = await this.prisma.project.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        tasks: {
+          where: { deletedAt: null },
+          select: {
+            approvals: { select: { status: true, dueAt: true } },
+          },
+        },
+      },
+    });
+
+    const now = new Date();
+    return projects.map((project) => {
+      let pendingApprovals = 0;
+      let overduePendingApprovals = 0;
+      let approvedCount = 0;
+      let rejectedCount = 0;
+      let changesRequestedCount = 0;
+      let cancelledCount = 0;
+      let totalApprovals = 0;
+      for (const task of project.tasks) {
+        for (const approval of task.approvals) {
+          totalApprovals += 1;
+          switch (approval.status) {
+            case TaskApprovalStatus.PENDING:
+              pendingApprovals += 1;
+              if (approval.dueAt && approval.dueAt < now) overduePendingApprovals += 1;
+              break;
+            case TaskApprovalStatus.APPROVED:
+              approvedCount += 1;
+              break;
+            case TaskApprovalStatus.REJECTED:
+              rejectedCount += 1;
+              break;
+            case TaskApprovalStatus.CHANGES_REQUESTED:
+              changesRequestedCount += 1;
+              break;
+            case TaskApprovalStatus.CANCELLED:
+              cancelledCount += 1;
+              break;
+          }
+        }
+      }
+      return {
+        projectId: project.id,
+        projectName: project.name,
+        pendingApprovals,
+        overduePendingApprovals,
+        approvedCount,
+        rejectedCount,
+        changesRequestedCount,
+        cancelledCount,
+        totalApprovals,
       };
     });
   }
