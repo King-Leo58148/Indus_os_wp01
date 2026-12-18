@@ -123,7 +123,7 @@ All routes are prefixed `/api/v1`.
 
 > **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval and gate-skip notices are sent today, but by the tasks module calling `INotificationPublisher` directly, not through domain events: the approver gets `APPROVAL_REQUEST` when approval is requested; the requester gets `PROJECT_UPDATE` when it is decided; on cancel, the approver and requester (except the actor) get `PROJECT_UPDATE`; on a gate skip, the assignee, reviewer and creator (except the actor) get `PROJECT_UPDATE`. `approval.requested`/`approval.decided` are now in `DomainEventName` with `EVENT_NOTIFICATION_MAP` entries (Dev 1 added both together, since the map's `Record<DomainEventName, …>` type won't compile with one and not the other), routed to the approver/requester — see the `recipientUserId` note below. Once Dev 2 switches to emitting them (per the leadership plan's event-flow table, §5: Dev 2 produces, Dev 1 consumes), his direct calls for those come out so nobody is notified twice. Criteria-change and SLA-breach triggers are **not** built: acceptance criteria don't exist in the schema, and there is no SLA escalation.
 >
-> **Note:** `EVENT_NOTIFICATION_MAP`'s mapping functions can set `recipientUserId` to route a notification to someone other than `event.actorId` — necessary because `actorId` is "who performed the action," which is wrong for events about someone *else* (an assignment's assignee, an approval's approver/requester). Before this, every mapped event notified the actor regardless — e.g. `document.approved` told the approver they'd approved it, and cancelling someone's task told the canceller. Current routing: `task.assigned` → `payload.assigneeId`; `approval.requested` → `payload.approverId`; `approval.decided` → `payload.requestedBy` (category `APPROVAL_DECIDED`, migration `20261218180000_add_approval_decided_category`); `document.approved` → `payload.ownerUserId`; `task.cancelled`/`task.reopened` → the first of `payload.assigneeId`, `payload.createdBy` who isn't the actor (so a lead cancelling notifies the assignee, an assignee cancelling their own task notifies its creator), falling back to the actor only if they're both. Everything else still notifies the actor. Dev 2 hasn't started emitting `task.assigned` or the approval pair yet.
+> **Note:** `EVENT_NOTIFICATION_MAP`'s mapping functions can set `recipientUserId` to route a notification to someone other than `event.actorId` — necessary because `actorId` is "who performed the action," which is wrong for events about someone *else* (an assignment's assignee, an approval's approver/requester). Before this, every mapped event notified the actor regardless — e.g. `document.approved` told the approver they'd approved it, and cancelling someone's task told the canceller. Current routing: `task.assigned` → `payload.assigneeId`; `approval.requested` → `payload.approverId`; `approval.decided` → `payload.requestedBy` (category `APPROVAL_DECIDED`, migration `20261218180000_add_approval_decided_category`); `document.approved` → `payload.ownerUserId`; `task.cancelled`/`task.reopened` → the first of `payload.assigneeId`, `payload.createdBy` who isn't the actor (so a lead cancelling notifies the assignee, an assignee cancelling their own task notifies its creator), falling back to the actor only if they're both. Everything else still notifies the actor. When a named recipient *is* the actor (self-assign, cancelling a task you both created and own, approving your own document), no notice is sent at all. The approval notices use `payload.taskTitle`, `payload.dueAt` and `payload.decision` for their text ("Rejected: \"Fix login\""), and link to the approval (`referenceEntity: "approval"`, `referenceId: payload.approvalId`) instead of the event's record. Dev 2 hasn't started emitting `task.assigned` or the approval pair yet.
 
 > **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` notifies `event.actorId` unless the map entry names another recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
 
@@ -196,8 +196,8 @@ postman/
     Indus OS - WP-01 Phase 1 (Auth, Users & Health)/
       Auth/
         Login.request.yaml
+        MFA Enroll.request.yaml
         Verify MFA.request.yaml
-        Logout.request.yaml
         Password Reset Request.request.yaml
         Password Reset Confirm.request.yaml
         Activate Account.request.yaml
@@ -207,7 +207,6 @@ postman/
         Get My Profile (users-me).request.yaml
         Invite User.request.yaml
         Update User Status (Suspend - Activate).request.yaml
-        Revoke Session.request.yaml
       Notifications/
         List My Notifications.request.yaml
         Mark Notification Read.request.yaml
@@ -264,11 +263,15 @@ postman/
       Task Lifecycle/
         Skip Gate, Transition Task, Cancel Task Without Reason, Cancel Task,
         Reopen Task, Delete Task, Get Deleted Task
+      Sign Out/                      (runs last: ends your session)
+        Revoke Session.request.yaml
+        Logout.request.yaml
+  postman/fixtures/sample.pdf        (uploaded by Upload Document Version)
   globals/
     workspace.globals.yaml
 ```
 
-> **Known gap:** there's no saved request yet for `POST /auth/mfa/enroll`, even though it's implemented and tested. Add one under `Auth/` if you need to exercise first-time TOTP enrollment from Postman (it needs a valid `mfaChallengeToken`, so chain it after `Login`).
+> **Note:** `Auth/MFA Enroll` captures `mfaSecret`; `Verify MFA` then computes the current TOTP code from it in a pre-request script (RFC 6238, the same codes `otplib` produces), so no fixed code is needed. If the account is already enrolled, paste its secret into `mfaSecret` instead.
 
 ### 6.2 Opening the collection
 
@@ -281,6 +284,8 @@ postman/
 
 ### 6.3 Collection variables (set automatically — don't hardcode tokens)
 
+> Values you set by hand (`memberUserId`, `approverUserId`, `approverAccessToken`, `targetStatusId`, `githubWebhookSecret`, and `mfaSecret` for an already-enrolled account) must be **collection** variables — set them in the collection's Variables tab. The scripts read them with `pm.collectionVariables.get`, which doesn't see environment or global variables of the same name.
+
 Defined on the collection itself (`.resources/definition.yaml`):
 
 | Variable | Set by |
@@ -289,7 +294,9 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `accessToken` | Auto-captured from `Login` / `Verify MFA` response scripts |
 | `mfaChallengeToken` | Auto-captured from `Login` response when MFA is required |
 | `sessionId` | Auto-captured from `Login` response |
-| `userId` | Set manually when needed (e.g. for `PATCH /users/:id/status`) |
+| `myUserId` | Auto-captured from `Get My Profile` (and again from `Create Project`) — you |
+| `inviteEmail` / `invitedUserId` | Generated by `Invite User` (a fresh address per run) / captured from its response, and cleared if the invite fails — `Update User Status` acts only on this user and is skipped without one, so it can never suspend you |
+| `totpCode` | Computed by `Verify MFA` from `mfaSecret` |
 | `notificationId` | Auto-captured from the first item in `List My Notifications`' response |
 | `documentId` | Auto-captured from `Create Document`'s response |
 | `roleId` | Auto-captured from `List Roles` (the seeded `SUPER_ADMIN` row) or `Create Role`'s response |
@@ -317,20 +324,20 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 
 1. **Health Check** — confirm the server is up.
 2. **Login** (as admin) — if `mfaRequired: true`, the response script captures `mfaChallengeToken`.
-3. **Verify MFA** — uses `{{mfaChallengeToken}}` + a live TOTP code; captures `accessToken` + `sessionId`.
+3. **MFA Enroll** (first time only, captures `mfaSecret`) → **Verify MFA** — computes the TOTP code from `{{mfaSecret}}` and sends it with `{{mfaChallengeToken}}`; captures `accessToken` + `sessionId`.
 4. **Get My Profile (users-me)** — sanity check the token works.
-5. **Invite User** — creates a pending account; watch the dev-server terminal for the activation token (§5), since Postman can't read server logs for you.
+5. **Invite User** — creates a pending account with a fresh email each run; watch the dev-server terminal for the activation token (§5), since Postman can't read server logs for you.
 6. **Activate Account** — paste the printed token, set a password.
 7. Log in again as the new (non-privileged) user to confirm `mfaRequired: false`.
-8. **Update User Status** / **Revoke Session** / **Logout** — exercise the remaining admin/session endpoints.
+8. **Update User Status** — suspends/activates the user just invited (skipped if the invite failed). **Revoke Session** and **Logout** are in **Sign Out/**, which runs last, since both end the session everything else uses.
 9. **Password Reset Request** → check console for the reset token → **Password Reset Confirm**.
 10. **List My Notifications** — captures `notificationId` from the first item (the admin's own direct `publish()` calls and any event-driven notifications both land here).
-11. **Mark Notification Read** — uses `{{notificationId}}`; re-running **List My Notifications** afterward shows it with `isRead: true`.
+11. **Mark Notification Read** — uses `{{notificationId}}`, and is skipped when the list was empty (a fresh database, or only notices about your own actions, which aren't sent); re-running **List My Notifications** afterward shows it with `isRead: true`.
 12. **Update Notification Preferences** — mutes `ANNOUNCEMENT` by default; trigger a domain event or `publish()` call in that category afterward to confirm no new row is created.
 13. **Create Document** — captures `documentId` from the response.
 14. **List Documents** / **Get Document** — sanity check the new document is visible (`documents:view` is enough; no ownership check on reads).
 15. **Update Document** — succeeds for the owner; try it as a different user to see the 403.
-16. **Upload Document Version** — point the request's `file` field at a real local file matching `STORAGE_ALLOWED_MIME_TYPES`/`STORAGE_MAX_FILE_SIZE_MB` first (the saved request ships with a placeholder `src` path).
+16. **Upload Document Version** — uploads `postman/fixtures/sample.pdf`; the path is relative to the repository root, so run the collection from there.
 17. **Download Document Version** — streams the bytes just uploaded back; run it before any version exists to see the 404.
 18. **Approve Document** — `documents:approve` only; re-running it on the same document after a decision returns 409 (no re-review in this phase).
 19. **List Roles** — captures `roleId` from the seeded `SUPER_ADMIN` row; re-run after **Create Role** to see the new role too.
@@ -361,9 +368,9 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 
 > **Note:** Dev 2's endpoints (Projects, Tasks, Reviews, Approvals, Task Lifecycle) were added to the collection by Dev 1, with their assertions taken from the DTOs. `postman collection lint` passes, but they haven't been run against a live server: the shared Neon dev branch isn't a safe place to create throwaway projects. The multi-user steps (assignee, approver) also need two more real users. Treat a failure there as a possible collection mistake as much as a server bug.
 
-### 6.5 Generating a TOTP code for MFA steps
+### 6.5 TOTP codes for MFA steps
 
-The admin account's TOTP secret is whatever `prisma/seed.ts` / your enrollment step produced — use any standard TOTP generator (e.g. Google Authenticator, `oathtool`, or an online TOTP calculator) with that secret to get the current 6-digit code for `Verify MFA`. Codes are time-boxed (~30s), so generate one right before submitting the request.
+`Verify MFA` generates the code itself from `{{mfaSecret}}` (see the note under §6.1), so a collection run needs no manual step once the secret is set. To log in by hand instead, use any standard TOTP app or `oathtool` with the same secret; codes last about 30 seconds, so generate one right before sending.
 
 ---
 
