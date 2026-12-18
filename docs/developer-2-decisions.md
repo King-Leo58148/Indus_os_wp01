@@ -517,5 +517,15 @@ Developer 1's #55 changed the subscriber to notify the person named in the paylo
 - There was no direct assignment notice before, so nothing is removed. The notice text and category (`TASK_ASSIGNED`) come from Developer 1's map. `WEBHOOK_EVENT_NAMES` already lists `task.assigned`, so registered webhooks for it now receive deliveries.
 - Cancel and reopen keep their random keys (not changed, on purpose).
 
-Waiting (PR B, not built until I say so): `approval.requested` and `approval.decided`, and removing the direct approval notices. Condition: Developer 1's subscriber text must first include the task title, the due date and the decision outcome, and link to the approval. PR B payloads must carry `decision`, `dueAt`, `approvalId` and `taskTitle`; `recordId` = task id.
+**SUPERSEDED** (built in PR B, see the next section): Waiting (PR B, not built until I say so): `approval.requested` and `approval.decided`, and removing the direct approval notices. Condition: Developer 1's subscriber text must first include the task title, the due date and the decision outcome, and link to the approval. PR B payloads must carry `decision`, `dueAt`, `approvalId` and `taskTitle`; `recordId` = task id.
+
+## approval.requested and approval.decided events (PR B, 18 Dec 2026)
+
+Built after Developer 1's #59 made the notice text show the task title, the due date and the outcome, and link to the approval. Checked before coding: the subscriber reads `taskTitle` (a string), `dueAt` (an ISO string; left out if missing or invalid), `decision` (`APPROVED`, `REJECTED`, `CHANGES_REQUESTED`, exactly the `TaskApprovalOutcome` values), `approvalId`, `approverId` and `requestedBy`. What I send matches.
+- `approval.requested`: emitted by `afterRequest`, so by both `POST /tasks/{id}/approvals` and the review hand-off. Payload: `taskId`, `taskTitle`, `approvalId`, `approverId`, `requestedBy`, `dueAt`. `actorId` = the requester (the reviewer, in a hand-off).
+- `approval.decided`: emitted by `POST /approvals/{id}/decisions`. Same payload plus `decision`, `decidedBy` and `override`. `actorId` = whoever decided (an admin, for an override).
+- `recordId` = task id; keys `approval.requested:<approvalId>` and `approval.decided:<approvalId>` (an approval is decided once). After commit and after the audit entry, best effort, like the other task events (a crash in between loses the event; no outbox).
+- The direct notices for these two actions are removed, so each action gives one notice. The approval-cancel notice and the gate-skip notices are unchanged (direct, no event).
+- Changes users will see, from Developer 1's map: the decided notice's category is now `APPROVAL_DECIDED` (was `PROJECT_UPDATE`, so muting `PROJECT_UPDATE` no longer hides it); the notice links to `referenceEntity: 'approval'` (singular), while the cancel notice still uses `'approvals'`; each event notice also writes a `NOTIFICATION_CREATED` audit row.
+- Note for Developer 1: if `approverId` or `requestedBy` were missing, the subscriber would fall back to the actor (for example, the requester would be told that the task "needs your approval"). My code always sends both, and a contract test checks it.
 
