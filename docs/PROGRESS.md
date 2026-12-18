@@ -91,3 +91,9 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Route `POST /tasks/{id}/gate-skips` (201). Permission `workflow.gate.skip` (admin, manager, project admin) added to `project-permissions.ts`. The gates honour a skip newer than the latest review or approval request of the kind.
 - Defaults: decisions file, "PR 7.4".
 - Checks (throwaway Postgres `localhost:55432`, databases `indus_k2` empty and `indus_k2m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 581; e2e 635 (15 suites; new suite `tasks-gate-skips`, 23 tests). Mutation: ignoring review-gate skips fails the gates unit tests.
+
+## PR 2.3: delete (18 Dec 2026)
+
+- PR #35 (7.4) merged into `feature/tasks-remaining` at `a2b7967`, CI green. 6.4 (change reviewer) was already merged as #19; nothing in the lead's decisions changes it.
+- Branch `feature/tasks-2.3-delete`, from `a2b7967`. No migration. `DELETE /tasks/{id}` (204, soft, `task.delete`, `If-Match`, 409 `open_subtasks`).
+- Open for the lead: type changes through PATCH change the gates (decisions file, "PR 2.3: delete").

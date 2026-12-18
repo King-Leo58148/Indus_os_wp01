@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -19,6 +20,7 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -136,6 +138,33 @@ export class TasksController {
     @Headers('if-match') ifMatch?: string,
   ) {
     return this.updates.update(req.user, id, dto, { ifMatch, sourceIp: req.ip });
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Soft delete a task (task.delete)',
+    description:
+      'Admins, managers and project admins. The task is hidden, not removed. Refused while it has an open subtask (409 open_subtasks).',
+  })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The task version you last read, for example 3.',
+  })
+  @ApiNoContentResponse({ description: 'Deleted' })
+  @ApiForbiddenResponse({ description: 'Missing task.delete in this project' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({
+    description: 'version_conflict (stale If-Match) or open_subtasks',
+  })
+  @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })
+  remove(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('if-match') ifMatch?: string,
+  ) {
+    return this.updates.remove(req.user, id, { ifMatch, sourceIp: req.ip });
   }
 
   @Patch(':id/reviewer')
