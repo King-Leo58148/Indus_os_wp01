@@ -1181,4 +1181,61 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
       expect(await approvalRows(taskId)).toHaveLength(1);
     });
   });
+
+  describe('pendingApproval on GET /tasks/{id} (run 3)', () => {
+    const getTask = (user: TestUser, id: string) => send('get', user, `/tasks/${id}`);
+
+    it('shows the waiting request, then null once it is decided or cancelled', async () => {
+      const id = await makeApprovable();
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+
+      const created = await requestApproval(users.member, id, approvalBody()).expect(201);
+      for (const who of [users.member, users.projectViewer, users.admin]) {
+        const res = await getTask(who, id).expect(200);
+        expect(res.body.pendingApproval).toMatchObject({
+          id: created.body.id,
+          taskId: id,
+          status: 'PENDING',
+          approverId: users.manager2.id,
+          decisions: [],
+        });
+      }
+
+      await cancelApproval(users.member, created.body.id).expect(200);
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+
+      const again = await requestApproval(users.member, id, approvalBody()).expect(201);
+      await send('post', users.manager2, `/approvals/${again.body.id}/decisions`, {
+        decision: 'APPROVED',
+      }).expect(200);
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+    });
+
+    it('shows the request made by the review hand-off', async () => {
+      const { reviewId, taskId } = await reviewOn();
+      const handed = await handOff(reviewId).expect(200);
+      const res = await getTask(users.member, taskId).expect(200);
+      expect(res.body.pendingApproval.id).toBe(handed.body.approval.id);
+    });
+
+    it('is not added to other task routes, and outsiders still get 403', async () => {
+      const id = await makeApprovable();
+      await requestApproval(users.member, id, approvalBody()).expect(201);
+      const list = await send(
+        'get',
+        users.member,
+        `/tasks?projectId=${projectId}`,
+      ).expect(200);
+      const item = list.body.data.find((t: { id: string }) => t.id === id);
+      expect(item).toBeDefined();
+      expect(item).not.toHaveProperty('pendingApproval');
+      await getTask(users.outsider, id).expect(403);
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { ApiHideProperty, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StatusCategory, TaskPriority } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
+import { ApprovalResponseDto } from './approvals.dto';
 import {
   IsEnum,
   IsIn,
@@ -382,6 +383,14 @@ export class TaskResponseDto {
 
   @ApiProperty({ format: 'date-time' })
   updatedAt: string;
+
+  @ApiPropertyOptional({
+    type: () => ApprovalResponseDto,
+    nullable: true,
+    description:
+      'GET /tasks/{id} only: the approval request waiting for a decision, or null. Left out for callers without approval.read, and on other routes.',
+  })
+  pendingApproval?: ApprovalResponseDto | null;
 
   @ApiPropertyOptional({ type: [TaskActivityDto] })
   recentActivity?: TaskActivityDto[];

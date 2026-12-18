@@ -396,6 +396,7 @@ describe('Tasks: create and read (e2e)', () => {
 
         expect(res.body.id).toBe(taskId);
         expect(res.body).not.toHaveProperty('recentActivity');
+        expect(res.body).toHaveProperty('pendingApproval', null);
       },
     );
 
