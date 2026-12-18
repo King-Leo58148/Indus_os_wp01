@@ -31,3 +31,5 @@ variables:
     value: ""
   - key: "commentId"
     value: ""
+  - key: "githubWebhookSecret"
+    value: ""
