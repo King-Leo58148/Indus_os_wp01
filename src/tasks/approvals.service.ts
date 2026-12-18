@@ -10,14 +10,13 @@ import {
 } from '@nestjs/common';
 import { Prisma, StatusCategory, TaskApprovalStatus } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { IAuditWriter, IEventBus, INotificationPublisher } from '../contracts/interfaces';
+import { IAuditWriter, INotificationPublisher } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { MANAGER_ROLE } from '../projects/project-permissions';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { toApproval } from './approval.mapper';
-import { emitApprovalRequested } from './approval-events';
 import { GatesService } from './gates.service';
 import { decodeCursor, encodeCursor } from './cursor';
 import {
@@ -82,8 +81,6 @@ export class ApprovalsService {
     @Inject(CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER)
     private readonly notifications: INotificationPublisher,
     private readonly gates: GatesService,
-    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
-    private readonly eventBus: IEventBus,
   ) {}
 
   async create(
@@ -551,14 +548,10 @@ export class ApprovalsService {
     return response;
   }
 
-  /**
-   * Audit and the approval.requested event, after the request is saved. Used by
-   * create and the hand-off. The approver's notice comes from Developer 1's
-   * subscriber, not from a direct call here.
-   */
+  /** Audit and notice for a request, after it is saved. Used by create and the hand-off. */
   async afterRequest(
     user: Pick<AuthenticatedUser, 'userId' | 'sessionId'>,
-    task: Pick<ApprovalTask, 'orgId' | 'title'>,
+    task: Pick<ApprovalTask, 'title'>,
     approval: ApprovalResponseDto,
     sourceIp?: string,
   ): Promise<void> {
@@ -570,16 +563,16 @@ export class ApprovalsService {
       { ...approval },
       sourceIp,
     );
-    await emitApprovalRequested(this.eventBus, this.logger, {
-      orgId: task.orgId,
-      taskId: approval.taskId,
-      taskTitle: task.title,
-      actorId: user.userId,
-      approvalId: approval.id,
-      approverId: approval.approverId,
-      requestedBy: approval.requestedBy,
-      dueAt: approval.dueAt,
-    });
+    if (approval.approverId !== user.userId) {
+      await this.notify({
+        recipientUserId: approval.approverId,
+        category: 'APPROVAL_REQUEST',
+        title: 'Your approval is requested',
+        message: `Please approve or reject "${task.title}" by ${approval.dueAt}.`,
+        referenceEntity: 'approvals',
+        referenceId: approval.id,
+      });
+    }
   }
 
   private async loadTask(taskId: string): Promise<ApprovalTask> {

@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, StatusCategory, TaskPriority } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { IAuditWriter, IEventBus } from '../contracts/interfaces';
+import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -16,7 +16,6 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { TaskResponseDto, UpdateTaskDto } from './dto/tasks.dto';
 import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
 import { recordAssignment } from './task-assignments.service';
-import { emitTaskAssigned } from './task-assigned.event';
 import { toResponse } from './task.mapper';
 
 export interface UpdateOptions {
@@ -43,8 +42,6 @@ export class TaskUpdatesService {
     private readonly access: ProjectAccessService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
-    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
-    private readonly eventBus: IEventBus,
   ) {}
 
   async update(
@@ -107,7 +104,7 @@ export class TaskUpdatesService {
       return toResponse(task);
     }
 
-    const { updated, assignmentId } = await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       // The version is checked again in the write itself, so two changes made
       // from the same version cannot both succeed.
       const changed = await tx.task.updateMany({
@@ -134,32 +131,19 @@ export class TaskUpdatesService {
       });
       // A change of assignee is also kept in the assignment history (D2-04),
       // without a reason: PATCH has none. POST /tasks/{id}/assignments takes one.
-      let assignmentId: string | null = null;
       if ('assigneeId' in after) {
-        ({ id: assignmentId } = await recordAssignment(tx, {
+        await recordAssignment(tx, {
           taskId,
           previousAssigneeId: task.assigneeId,
           assigneeId: row.assigneeId,
           assignedBy: user.userId,
           via: 'update',
-        }));
+        });
       }
-      return { updated: toResponse(row), assignmentId };
+      return toResponse(row);
     });
 
     await this.audit(user, taskId, before, after, sourceIp);
-    // Clearing the assignee assigns nobody, so there is no event.
-    if (assignmentId && updated.assigneeId) {
-      await emitTaskAssigned(this.eventBus, this.logger, {
-        orgId: task.orgId,
-        taskId,
-        actorId: user.userId,
-        assignmentId,
-        assigneeId: updated.assigneeId,
-        previousAssigneeId: task.assigneeId,
-        via: 'update',
-      });
-    }
     return updated;
   }
 

@@ -23,7 +23,6 @@ function setup() {
     task: { create: jest.fn().mockResolvedValue(row) },
     activityEvent: { create: jest.fn() },
     idempotencyKey: { create: jest.fn() },
-    taskAssignment: { create: jest.fn().mockResolvedValue({ id: 'a-1' }) },
   };
   const prisma = {
     project: { findUniqueOrThrow: jest.fn().mockResolvedValue({ orgId: 'org-1' }) },
@@ -39,9 +38,8 @@ function setup() {
     assignmentBlock: jest.fn().mockResolvedValue(null),
   };
   const audit = { write: jest.fn() };
-  const eventBus = { emit: jest.fn() };
-  const service = new TasksService(prisma as never, access as never, audit, eventBus);
-  return { service, prisma, tx, access, audit, eventBus };
+  const service = new TasksService(prisma as never, access as never, audit);
+  return { service, prisma, tx, access, audit };
 }
 
 const user = { userId: 'user-1', roles: ['EMPLOYEE'], sessionId: 's-1' } as never;
@@ -140,64 +138,6 @@ describe('TasksService.create', () => {
     ).resolves.toBeDefined();
   });
 
-  it('emits task.assigned after the audit entry when the task has an assignee', async () => {
-    const { service, tx, audit, eventBus } = setup();
-    tx.task.create.mockResolvedValue({ ...row, assigneeId: 'user-2' });
-
-    await service.create(user, { ...dto, assigneeId: 'user-2' });
-
-    expect(eventBus.emit).toHaveBeenCalledTimes(1);
-    expect(eventBus.emit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: 'task.assigned',
-        recordId: 'task-1',
-        actorId: 'user-1',
-        idempotencyKey: 'task.assigned:a-1',
-        orgId: 'org-1',
-        schemaVersion: '1.0',
-        payload: {
-          taskId: 'task-1',
-          assigneeId: 'user-2',
-          previousAssigneeId: null,
-          assignmentId: 'a-1',
-          via: 'create',
-        },
-      }),
-    );
-    expect(audit.write.mock.invocationCallOrder[0]).toBeLessThan(
-      eventBus.emit.mock.invocationCallOrder[0],
-    );
-  });
-
-  it('emits nothing for a task created without an assignee', async () => {
-    const { service, eventBus } = setup();
-    await service.create(user, dto);
-    expect(eventBus.emit).not.toHaveBeenCalled();
-  });
-
-  it('emits nothing when the create is refused', async () => {
-    const { service, access, eventBus } = setup();
-    access.assertCan.mockRejectedValue(new ForbiddenException());
-    await expect(service.create(user, { ...dto, assigneeId: 'user-2' })).rejects.toThrow(
-      ForbiddenException,
-    );
-    expect(eventBus.emit).not.toHaveBeenCalled();
-  });
-
-  it('emits nothing again when a repeated Idempotency-Key replays the first task', async () => {
-    const { service, tx, prisma, eventBus } = setup();
-    tx.task.create.mockResolvedValue({ ...row, assigneeId: 'user-2' });
-    const body = { ...dto, assigneeId: 'user-2' };
-
-    await service.create(user, body, { idempotencyKey: 'k-1' });
-    const saved = tx.idempotencyKey.create.mock.calls[0][0].data;
-    prisma.idempotencyKey.findUnique.mockResolvedValue(saved);
-    const again = await service.create(user, body, { idempotencyKey: 'k-1' });
-
-    expect(again).toMatchObject({ id: 'task-1' });
-    expect(eventBus.emit).toHaveBeenCalledTimes(1);
-  });
-
   it('still returns the task, and logs, when the audit write fails', async () => {
     const { service, audit } = setup();
     audit.write.mockRejectedValue(new Error('audit down'));
@@ -222,12 +162,9 @@ describe('TasksService.list', () => {
       },
     };
     const access = { readableProjectIds: jest.fn().mockResolvedValue(readable) };
-    const service = new TasksService(
-      prisma as never,
-      access as never,
-      { write: jest.fn() },
-      { emit: jest.fn() },
-    );
+    const service = new TasksService(prisma as never, access as never, {
+      write: jest.fn(),
+    });
     return { service, prisma, access };
   }
   const whereOf = (prisma: ReturnType<typeof setupList>['prisma']) =>
@@ -435,12 +372,9 @@ describe('TasksService.findOne: pendingApproval', () => {
         permissions: new Set(permissions),
       }),
     };
-    const service = new TasksService(
-      prisma as never,
-      access as never,
-      { write: jest.fn() },
-      { emit: jest.fn() },
-    );
+    const service = new TasksService(prisma as never, access as never, {
+      write: jest.fn(),
+    });
     return { service, prisma };
   };
 

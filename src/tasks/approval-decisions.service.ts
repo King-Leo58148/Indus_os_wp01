@@ -13,13 +13,12 @@ import {
   TaskApprovalStatus,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { IAuditWriter, IEventBus } from '../contracts/interfaces';
+import { IAuditWriter, INotificationPublisher } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { toApproval } from './approval.mapper';
-import { emitApprovalDecided } from './approval-events';
 import { ApprovalResponseDto, DecideApprovalDto } from './dto/approvals.dto';
 import { conflict, staleVersion } from './task-concurrency';
 import {
@@ -56,8 +55,8 @@ export class ApprovalDecisionsService {
     private readonly access: ProjectAccessService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
-    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
-    private readonly eventBus: IEventBus,
+    @Inject(CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER)
+    private readonly notifications: INotificationPublisher,
   ) {}
 
   async decide(
@@ -189,20 +188,12 @@ export class ApprovalDecisionsService {
         sourceIp,
       },
     );
-    // The requester's notice comes from Developer 1's subscriber.
-    await emitApprovalDecided(this.eventBus, this.logger, {
-      orgId: task.orgId,
-      taskId: task.id,
-      taskTitle: task.title,
-      actorId: user.userId,
-      approvalId: id,
-      approverId: approval.approverId,
-      requestedBy: approval.requestedBy,
-      dueAt: approval.dueAt?.toISOString() ?? null,
-      decision: dto.decision,
-      decidedBy: user.userId,
-      override,
-    });
+    if (approval.requestedBy !== user.userId) {
+      await this.notify(approval.requestedBy, id, {
+        title: 'Your approval request was decided',
+        message: `"${task.title}": ${dto.decision.toLowerCase().replace('_', ' ')}.`,
+      });
+    }
     return updated;
   }
 
@@ -327,6 +318,28 @@ export class ApprovalDecisionsService {
     } catch (err) {
       this.logger.error(
         `Audit write failed for approval ${id} (${actionType})`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
+  }
+
+  private async notify(
+    recipientUserId: string,
+    approvalId: string,
+    notice: { title: string; message: string },
+  ): Promise<void> {
+    try {
+      await this.notifications.publish({
+        recipientUserId,
+        category: 'PROJECT_UPDATE',
+        title: notice.title,
+        message: notice.message,
+        referenceEntity: 'approvals',
+        referenceId: approvalId,
+      });
+    } catch (err) {
+      this.logger.error(
+        `Notification failed for approval ${approvalId}`,
         err instanceof Error ? err.stack : String(err),
       );
     }

@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, TaskApprovalStatus, TaskPriority } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { IAuditWriter, IEventBus } from '../contracts/interfaces';
+import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -23,7 +23,6 @@ import {
 } from './dto/tasks.dto';
 import { toApproval } from './approval.mapper';
 import { recordAssignment } from './task-assignments.service';
-import { emitTaskAssigned } from './task-assigned.event';
 import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
@@ -58,8 +57,6 @@ export class TasksService {
     private readonly access: ProjectAccessService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
-    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
-    private readonly eventBus: IEventBus,
   ) {}
 
   async create(
@@ -90,17 +87,11 @@ export class TasksService {
 
     const references = await this.checkReferences(dto);
     let created: TaskResponseDto;
-    let assignmentId: string | null;
     try {
-      ({ response: created, assignmentId } = await this.insert(
-        user.userId,
-        dto,
-        references,
-        {
-          idempotencyKey,
-          requestHash,
-        },
-      ));
+      created = await this.insert(user.userId, dto, references, {
+        idempotencyKey,
+        requestHash,
+      });
     } catch (err) {
       // Two copies of one request arrived together and the other one won. The
       // whole transaction was rolled back, so return what the winner stored.
@@ -116,17 +107,6 @@ export class TasksService {
     }
 
     await this.audit(user, created, sourceIp);
-    if (assignmentId && created.assigneeId) {
-      await emitTaskAssigned(this.eventBus, this.logger, {
-        orgId: references.orgId,
-        taskId: created.id,
-        actorId: user.userId,
-        assignmentId,
-        assigneeId: created.assigneeId,
-        previousAssigneeId: null,
-        via: 'create',
-      });
-    }
     return created;
   }
 
@@ -322,7 +302,7 @@ export class TasksService {
     dto: CreateTaskDto,
     { orgId, statusId }: { orgId: string; statusId: string },
     repeat: { idempotencyKey?: string; requestHash: string },
-  ): Promise<{ response: TaskResponseDto; assignmentId: string | null }> {
+  ): Promise<TaskResponseDto> {
     return this.prisma.$transaction(async (tx) => {
       const task = await tx.task.create({
         data: {
@@ -356,15 +336,14 @@ export class TasksService {
         },
       });
       // Assignment history starts with the first assignee (D2-04).
-      let assignmentId: string | null = null;
       if (task.assigneeId) {
-        ({ id: assignmentId } = await recordAssignment(tx, {
+        await recordAssignment(tx, {
           taskId: task.id,
           previousAssigneeId: null,
           assigneeId: task.assigneeId,
           assignedBy: userId,
           via: 'create',
-        }));
+        });
       }
 
       if (repeat.idempotencyKey) {
@@ -378,7 +357,7 @@ export class TasksService {
           },
         });
       }
-      return { response, assignmentId };
+      return response;
     });
   }
 
