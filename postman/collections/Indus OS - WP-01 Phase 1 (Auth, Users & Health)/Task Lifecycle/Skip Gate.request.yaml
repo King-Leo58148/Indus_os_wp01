@@ -1,0 +1,24 @@
+$kind: "http-request"
+name: "Skip Gate"
+order: 1000
+url: "{{baseUrl}}/tasks/{{taskId}}/gate-skips"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"gate\": \"QA\",\n  \"reason\": \"Docs-only change, nothing to test\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('records the skip', () => {
+        pm.expect(res.taskId).to.eql(pm.collectionVariables.get('taskId'));
+        pm.expect(res.gate).to.eql('QA');
+        pm.expect(res.skippedBy).to.eql(pm.collectionVariables.get('myUserId'));
+      });
+    language: "text/javascript"

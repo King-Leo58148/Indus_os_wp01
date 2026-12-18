@@ -119,11 +119,13 @@ All routes are prefixed `/api/v1`.
 >
 > **Note:** `task_comments` (FR-3.5) is threaded one level via `parentId` and soft-deleted via `deletedAt` (filtered out of `GET /tasks/:id/comments`, never hard-deleted). There is no `task.comment.edit.any` permission in the matrix, so editing is author-only regardless of role — not even `SUPER_ADMIN` can edit someone else's comment, only delete it (`task.comment.delete.any`). No notification or webhook fires on comment create — FR-10's trigger list doesn't include one.
 
-> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`, `approval.requested`, `approval.decided`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
 
-> **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval and gate-skip notices are sent today, but by the tasks module calling `INotificationPublisher` directly, not through domain events: the approver gets `APPROVAL_REQUEST` when approval is requested; the requester gets `PROJECT_UPDATE` when it is decided; on cancel, the approver and requester (except the actor) get `PROJECT_UPDATE`; on a gate skip, the assignee, reviewer and creator (except the actor) get `PROJECT_UPDATE`. `approval.requested`/`approval.decided` are not in `DomainEventName` yet (a `src/contracts` change; who makes it is to be confirmed). Per the leadership plan's event-flow table (§5), Dev 2 produces those events and Dev 1 consumes them for notification, so once the names land, `EVENT_NOTIFICATION_MAP` needs entries for them. Criteria-change and SLA-breach triggers are **not** built: acceptance criteria don't exist in the schema, and there is no SLA escalation.
+> **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval and gate-skip notices are sent today, but by the tasks module calling `INotificationPublisher` directly, not through domain events: the approver gets `APPROVAL_REQUEST` when approval is requested; the requester gets `PROJECT_UPDATE` when it is decided; on cancel, the approver and requester (except the actor) get `PROJECT_UPDATE`; on a gate skip, the assignee, reviewer and creator (except the actor) get `PROJECT_UPDATE`. `approval.requested`/`approval.decided` are now in `DomainEventName` with `EVENT_NOTIFICATION_MAP` entries (Dev 1 added both together, since the map's `Record<DomainEventName, …>` type won't compile with one and not the other), routed to the approver/requester — see the `recipientUserId` note below. Once Dev 2 switches to emitting them (per the leadership plan's event-flow table, §5: Dev 2 produces, Dev 1 consumes), his direct calls for those come out so nobody is notified twice. Criteria-change and SLA-breach triggers are **not** built: acceptance criteria don't exist in the schema, and there is no SLA escalation.
+>
+> **Note:** `EVENT_NOTIFICATION_MAP`'s mapping functions can set `recipientUserId` to route a notification to someone other than `event.actorId` — necessary because `actorId` is "who performed the action," which is wrong for events about someone *else* (an assignment's assignee, an approval's approver/requester). Before this, every mapped event notified the actor regardless — e.g. `document.approved` told the approver they'd approved it, and cancelling someone's task told the canceller. Current routing: `task.assigned` → `payload.assigneeId`; `approval.requested` → `payload.approverId`; `approval.decided` → `payload.requestedBy` (category `APPROVAL_DECIDED`, migration `20261218180000_add_approval_decided_category`); `document.approved` → `payload.ownerUserId`; `task.cancelled`/`task.reopened` → the first of `payload.assigneeId`, `payload.createdBy` who isn't the actor (so a lead cancelling notifies the assignee, an assignee cancelling their own task notifies its creator), falling back to the actor only if they're both. Everything else still notifies the actor. Dev 2 hasn't started emitting `task.assigned` or the approval pair yet.
 
-> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` treats `event.actorId` as the notification recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
+> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` notifies `event.actorId` unless the map entry names another recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
 
 > **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module
@@ -243,6 +245,25 @@ postman/
         Get Meeting.request.yaml
         Add Action Item.request.yaml
         Update Action Item.request.yaml
+      Projects/                      (Dev 2's endpoints)
+        Create Project, Create Project With Taken Key, Add Project Member,
+        Add Approver As Project Member, List Project Members,
+        Create Project List, Get Gate Rules, Replace Gate Rules
+      Tasks/
+        Create Task, List Tasks, Get Task, Update Task,
+        Update Task With Stale Version, Assign Task, List Task Assignments,
+        Change Task Reviewer, then the four Task Comment requests
+      Reviews/
+        Create Review, List Task Reviews, List My Pending Reviews, Get Review,
+        Create Review Comment, List Review Comments, Complete Review,
+        Create Review To Cancel, Cancel Review
+      Approvals/
+        Request Approval, Request Approval While One Is Pending,
+        List Task Approvals, List Approvals, Get Approval, Cancel Approval,
+        Request Approval Again, Decide Approval (as approver)
+      Task Lifecycle/
+        Skip Gate, Transition Task, Cancel Task Without Reason, Cancel Task,
+        Reopen Task, Delete Task, Get Deleted Task
   globals/
     workspace.globals.yaml
 ```
@@ -276,7 +297,17 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `discussionId` | Auto-captured from `Create Discussion`'s response |
 | `meetingId` | Auto-captured from `Create Meeting`'s response |
 | `actionItemId` | Auto-captured from `Add Action Item`'s response |
-| `taskId` | Set manually — no `Create Task` request exists in this collection yet (the tasks endpoints are listed in §9, not in Postman); create one via `POST /tasks` directly or point at an existing task's id |
+| `projectKey` | Generated by `Create Project`'s pre-request script (random, so reruns don't hit `project_key_taken`) |
+| `projectId` / `myUserId` | Auto-captured from `Create Project` (`myUserId` is its `createdBy` — you) |
+| `memberUserId` | **Set manually** — another existing user; becomes the task's assignee |
+| `approverUserId` / `approverAccessToken` | **Set manually** — a third user (an approver can't be the requester, assignee or reviewer) and their access token, used only by `Decide Approval (as approver)` |
+| `listId` | Auto-captured from `Create Project List` |
+| `taskTypeId` | Auto-captured from the first rule in `Get Gate Rules` |
+| `taskId` | Auto-captured from `Create Task` |
+| `taskVersion` | Auto-captured from every task-changing response; sent as `If-Match` |
+| `targetStatusId` | **Set manually** before `Transition Task` — there's no endpoint that lists statuses |
+| `reviewId` / `cancelReviewId` / `reviewCommentId` | Auto-captured from the Reviews requests |
+| `approvalId` / `approvalDueAt` | Auto-captured / generated (3 days out) by the Approvals requests |
 | `commentId` | Auto-captured from `Create Task Comment`'s response |
 | `githubWebhookSecret` | Set manually to the same value as the server's `GITHUB_WEBHOOK_SECRET` env var — the request's pre-request script signs the body with it, exactly as GitHub would |
 
@@ -318,13 +349,17 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 32. **List Meetings** / **Get Meeting** — confirm `participants`/`actionItems` arrays are present (empty is fine before step 33).
 33. **Add Action Item** — captures `actionItemId`; status starts `OPEN`.
 34. **Update Action Item** — moves it to `DONE`; try `linkedTaskId` too (the stub `ITaskLinkPort` accepts any UUID today — real validation arrives at Phase 4).
-35. Set `{{taskId}}` manually first (§6.3 — no `Create Task` request exists here yet). **Create Task Comment** — captures `commentId`.
+35. Set `{{memberUserId}}`, `{{approverUserId}}` and `{{approverAccessToken}}` first (§6.3). Run **Projects/** top to bottom (project, members, list, gate rules), then the task requests at the top of **Tasks/** (create, list, get, update, assign, change reviewer). The `…With Taken Key` / `…With Stale Version` requests check the 409 `project_key_taken` / `version_conflict` problem+json errors. **Create Task Comment** — captures `commentId`.
 36. **List Task Comments** — confirm it shows up, oldest first.
 37. **Update Task Comment** — only works as the comment's own author; try it as a different user to see the 403.
 38. **Delete Task Comment** — soft delete; re-running **List Task Comments** afterward no longer shows it.
 39. Set `{{githubWebhookSecret}}` first (§6.3) to match the server's `GITHUB_WEBHOOK_SECRET`. **Receive GitHub Webhook** — no `{{accessToken}}` needed (it's a public endpoint); afterward, **List Integrations** (step 23) shows a `github` row with `status: "CONNECTED"`.
 
-> **Note:** Tasks, Reviews, status transitions and reviewer-change (all Dev 2's endpoints) have no Postman requests in this collection at all — only the `task_comments` endpoints above do. That gap pre-dates this change and isn't closed here.
+40. **Reviews/** — you're the reviewer (set by **Change Task Reviewer**), so the whole folder runs as you: open, comment, pass a review, then open and cancel a second one.
+41. **Approvals/** — request, check that a second request while one is pending gets 409 `approval_pending`, cancel, request again, then **Decide Approval (as approver)** runs with `{{approverAccessToken}}`.
+42. **Task Lifecycle/** — set `{{targetStatusId}}` before **Transition Task**. Then skip a gate, check that cancelling without a reason is a 422, cancel, reopen, and delete (204, after which **Get Deleted Task** is a 404).
+
+> **Note:** Dev 2's endpoints (Projects, Tasks, Reviews, Approvals, Task Lifecycle) were added to the collection by Dev 1, with their assertions taken from the DTOs. `postman collection lint` passes, but they haven't been run against a live server: the shared Neon dev branch isn't a safe place to create throwaway projects. The multi-user steps (assignee, approver) also need two more real users. Treat a failure there as a possible collection mistake as much as a server bug.
 
 ### 6.5 Generating a TOTP code for MFA steps
 
@@ -419,7 +454,7 @@ Every state change writes its activity event in the same transaction as the chan
 | Task history (`/tasks/{id}/history`) | owner to be confirmed |
 | Acceptance criteria and change requests | owner to be confirmed; also open questions on who may unlock criteria and mark them met |
 | QA event consumer (`qa.completed`) | the event's fields and storage are open questions for the technical lead; no QA producer exists yet |
-| Assignment notifications and the `task.assigned` event | the event subscriber sends a domain event's notice to the actor, not the new assignee; owner to be confirmed |
+| Emitting `task.assigned` (and `approval.requested`/`approval.decided`) as domain events | the subscriber side is done: `EVENT_NOTIFICATION_MAP` now routes `task.assigned` to `payload.assigneeId` (not the actor), and the approval pair to `payload.approverId`/`payload.requestedBy`; what's left is the tasks module emitting them, then dropping its direct `INotificationPublisher` calls for the same notices |
 | Organisation, HR, full projects module, SLA escalation, any-of approvers | out of the confirmed scope or deferred by the technical lead |
 
 Waiting on someone else: the subtasks, history, criteria and notification items above (owner to be confirmed), and the open questions for the technical lead listed in `docs/developer-2-decisions.md`.

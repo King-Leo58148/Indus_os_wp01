@@ -161,6 +161,29 @@ describe('NotificationsService', () => {
         service.publishFromEvent(event, { category: 'TASK_ASSIGNED', title: 't', message: 'm' }),
       ).rejects.toThrow('connection lost');
     });
+
+    it('notifies mapping.recipientUserId instead of the actor when given one', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+      mockAuditWriter.write.mockResolvedValue(undefined);
+      // actorId is who assigned the task; assignee-2 is who should be notified.
+      const event = sampleEvent({ actorId: 'assigner-1' });
+
+      await service.publishFromEvent(event, {
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+        recipientUserId: 'assignee-2',
+      });
+
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'assignee-2' } });
+      expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ recipientUserId: 'assignee-2' }),
+      });
+      // The audit record still names who acted, not who got notified.
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({ actorId: 'assigner-1' }),
+      );
+    });
   });
 
   describe('mute preferences', () => {

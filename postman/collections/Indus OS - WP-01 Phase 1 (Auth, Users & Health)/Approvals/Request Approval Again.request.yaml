@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Request Approval Again"
+order: 6000
+url: "{{baseUrl}}/tasks/{{taskId}}/approvals"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"approverId\": \"{{approverUserId}}\",\n  \"dueAt\": \"{{approvalDueAt}}\"\n}"
+scripts:
+  - type: "beforeRequest"
+    code: |-
+      pm.collectionVariables.set('approvalDueAt', new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString());
+    language: "text/javascript"
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+      if (res.id) { pm.collectionVariables.set('approvalId', res.id); }
+    language: "text/javascript"

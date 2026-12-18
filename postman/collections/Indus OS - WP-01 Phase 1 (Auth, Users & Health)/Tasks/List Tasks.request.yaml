@@ -1,0 +1,20 @@
+$kind: "http-request"
+name: "List Tasks"
+order: 200
+url: "{{baseUrl}}/tasks?projectId={{projectId}}&limit=20"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns a cursor page containing the task', () => {
+        pm.expect(res.data).to.be.an('array');
+        pm.expect(res).to.have.property('next_cursor');
+        pm.expect(res.data.map((t) => t.id)).to.include(pm.collectionVariables.get('taskId'));
+      });
+    language: "text/javascript"

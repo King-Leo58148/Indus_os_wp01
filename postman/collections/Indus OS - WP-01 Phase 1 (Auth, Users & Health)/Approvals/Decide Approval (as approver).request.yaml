@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Decide Approval (as approver)"
+order: 7000
+url: "{{baseUrl}}/approvals/{{approvalId}}/decisions"
+method: "POST"
+headers:
+  Authorization: "Bearer {{approverAccessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"decision\": \"APPROVED\",\n  \"comment\": \"Approved for release.\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('records the decision', () => {
+        pm.expect(res.status).to.eql('APPROVED');
+        const last = res.decisions[res.decisions.length - 1];
+        pm.expect(last.decision).to.eql('APPROVED');
+        pm.expect(last.decidedBy).to.eql(pm.collectionVariables.get('approverUserId'));
+      });
+    language: "text/javascript"

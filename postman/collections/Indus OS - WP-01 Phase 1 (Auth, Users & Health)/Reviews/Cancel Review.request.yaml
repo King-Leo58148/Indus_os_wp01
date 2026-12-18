@@ -1,0 +1,20 @@
+$kind: "http-request"
+name: "Cancel Review"
+order: 9000
+url: "{{baseUrl}}/reviews/{{cancelReviewId}}/cancel"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"reason\": \"Not needed for this change\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      pm.test('cancels the review', () => {
+        pm.expect(pm.response.json().status).to.eql('CANCELLED');
+      });
+    language: "text/javascript"

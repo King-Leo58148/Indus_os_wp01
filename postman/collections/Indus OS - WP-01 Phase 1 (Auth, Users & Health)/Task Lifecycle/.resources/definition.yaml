@@ -1,0 +1,8 @@
+$kind: "collection"
+name: "Task Lifecycle"
+order: 6300
+description: |-
+  Requests that change where the task is in its workflow, run last.
+  There is no endpoint that lists statuses: set targetStatusId to a
+  status the task's current status may move to before running
+  Transition Task.

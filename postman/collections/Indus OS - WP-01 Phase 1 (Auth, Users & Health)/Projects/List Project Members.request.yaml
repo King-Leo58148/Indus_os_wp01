@@ -1,0 +1,19 @@
+$kind: "http-request"
+name: "List Project Members"
+order: 3000
+url: "{{baseUrl}}/projects/{{projectId}}/members"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('lists members including the one just added', () => {
+        pm.expect(res.data).to.be.an('array');
+        pm.expect(res.data.map((m) => m.userId)).to.include(pm.collectionVariables.get('memberUserId'));
+      });
+    language: "text/javascript"

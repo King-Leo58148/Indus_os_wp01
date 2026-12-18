@@ -23,6 +23,8 @@ export const WEBHOOK_EVENT_NAMES: DomainEventName[] = [
   'task.cancelled',
   'document.approved',
   'github.pull_request.updated',
+  'approval.requested',
+  'approval.decided',
 ];
 
 const urlOptions = { require_protocol: true, protocols: ['https', 'http'] };

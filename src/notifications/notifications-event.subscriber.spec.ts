@@ -1,5 +1,8 @@
 import { DomainEvent, DomainEventName } from '../contracts/interfaces';
-import { registerNotificationSubscriptions } from './notifications-event.subscriber';
+import {
+  EVENT_NOTIFICATION_MAP,
+  registerNotificationSubscriptions,
+} from './notifications-event.subscriber';
 
 describe('registerNotificationSubscriptions', () => {
   it('subscribes a handler for every DomainEventName and forwards to publishFromEvent with the mapped category', () => {
@@ -19,6 +22,8 @@ describe('registerNotificationSubscriptions', () => {
       'task.cancelled',
       'document.approved',
       'github.pull_request.updated',
+      'approval.requested',
+      'approval.decided',
     ];
     expect(mockEventBus.subscribe).toHaveBeenCalledTimes(expectedEventNames.length);
     const subscribedNames = mockEventBus.subscribe.mock.calls.map((call) => call[0]);
@@ -64,5 +69,104 @@ describe('registerNotificationSubscriptions', () => {
       expect.objectContaining({ eventName: 'task.cancelled' }),
       expect.objectContaining({ category: 'TASK_CANCELLED' }),
     );
+  });
+
+  describe('EVENT_NOTIFICATION_MAP recipient resolution', () => {
+    const baseEvent: DomainEvent = {
+      eventName: 'task.assigned',
+      recordId: 'task-1',
+      actorId: 'actor-1',
+      timestamp: '2026-12-11T00:00:00.000Z',
+      correlationId: 'corr-1',
+      idempotencyKey: 'idem-1',
+      orgId: 'org-1',
+      schemaVersion: '1.0',
+      payload: {},
+    };
+
+    it('task.assigned points at payload.assigneeId, not the actor who assigned it', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['task.assigned']({
+        ...baseEvent,
+        payload: { assigneeId: 'assignee-1' },
+      });
+      expect(mapping.recipientUserId).toBe('assignee-1');
+    });
+
+    it('approval.requested points at payload.approverId', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.requested']({
+        ...baseEvent,
+        eventName: 'approval.requested',
+        payload: { approverId: 'approver-1' },
+      });
+      expect(mapping.recipientUserId).toBe('approver-1');
+    });
+
+    it('approval.decided points at payload.requestedBy', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.decided']({
+        ...baseEvent,
+        eventName: 'approval.decided',
+        payload: { requestedBy: 'requester-1' },
+      });
+      expect(mapping.recipientUserId).toBe('requester-1');
+    });
+
+    it('approval.decided uses the APPROVAL_DECIDED category', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.decided']({
+        ...baseEvent,
+        eventName: 'approval.decided',
+      });
+      expect(mapping.category).toBe('APPROVAL_DECIDED');
+    });
+
+    it('document.approved points at the document owner, not the approver', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['document.approved']({
+        ...baseEvent,
+        eventName: 'document.approved',
+        actorId: 'approver-1',
+        payload: { ownerUserId: 'owner-1' },
+      });
+      expect(mapping.recipientUserId).toBe('owner-1');
+    });
+
+    it.each(['task.cancelled', 'task.reopened'] as const)(
+      '%s notifies the assignee when someone else acted',
+      (name) => {
+        const mapping = EVENT_NOTIFICATION_MAP[name]({
+          ...baseEvent,
+          eventName: name,
+          actorId: 'lead-1',
+          payload: { assigneeId: 'assignee-1', createdBy: 'creator-1' },
+        });
+        expect(mapping.recipientUserId).toBe('assignee-1');
+      },
+    );
+
+    it.each(['task.cancelled', 'task.reopened'] as const)(
+      '%s notifies the creator when the assignee acted on their own task',
+      (name) => {
+        const mapping = EVENT_NOTIFICATION_MAP[name]({
+          ...baseEvent,
+          eventName: name,
+          actorId: 'assignee-1',
+          payload: { assigneeId: 'assignee-1', createdBy: 'creator-1' },
+        });
+        expect(mapping.recipientUserId).toBe('creator-1');
+      },
+    );
+
+    it('task.cancelled falls back to the actor when they are both assignee and creator', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['task.cancelled']({
+        ...baseEvent,
+        eventName: 'task.cancelled',
+        actorId: 'solo-1',
+        payload: { assigneeId: 'solo-1', createdBy: 'solo-1' },
+      });
+      expect(mapping.recipientUserId).toBeUndefined();
+    });
+
+    it('falls back to undefined (resolved to the actor downstream) when the payload field is missing', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['task.assigned'](baseEvent);
+      expect(mapping.recipientUserId).toBeUndefined();
+    });
   });
 });

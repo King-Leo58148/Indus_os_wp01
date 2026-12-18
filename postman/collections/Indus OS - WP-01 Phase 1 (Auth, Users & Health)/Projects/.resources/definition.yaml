@@ -1,0 +1,10 @@
+$kind: "collection"
+name: "Projects"
+order: 5500
+description: |-
+  Dev 2's minimum project endpoints, plus the gate rules that decide which
+  gates (QA, review, approval) a task type must pass before Done.
+
+  Run as an admin. Before running, set memberUserId (becomes the task's
+  assignee) and approverUserId (approves it; must differ from you, the
+  assignee and the reviewer) to two other existing users.

@@ -1,0 +1,13 @@
+$kind: "http-request"
+name: "Delete Task"
+order: 5000
+url: "{{baseUrl}}/tasks/{{taskId}}"
+method: "DELETE"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  If-Match: "{{taskVersion}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 204', () => pm.response.to.have.status(204));
+    language: "text/javascript"
