@@ -55,6 +55,7 @@ function setup() {
     },
     activityEvent: { create: jest.fn() },
     idempotencyKey: { create: jest.fn() },
+    taskApprovalRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = {
     task: { findFirst: jest.fn().mockResolvedValue(task) },
@@ -261,7 +262,7 @@ describe('TaskTransitionsService.transition', () => {
     });
   });
 
-  it('refuses a done status with 409 approval_required, though a rule allows it', async () => {
+  it('refuses a done status from a task that is not waiting for approval', async () => {
     const { service, prisma } = setup();
     prisma.status.findUnique.mockResolvedValue(done);
 
@@ -269,6 +270,62 @@ describe('TaskTransitionsService.transition', () => {
       await codeOf(service.transition(user, 'task-1', { statusId: done.id }, opts)),
     ).toBe('approval_required');
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  describe('completing from the approval status (PR 7.3)', () => {
+    const waiting = {
+      ...task,
+      status: { ...task.status, name: 'Awaiting Approval', isApproval: true },
+    };
+    const completed = { ...moved, statusId: done.id, status: done, completedAt: now };
+    const complete = () => {
+      const ctx = setup();
+      ctx.prisma.task.findFirst.mockResolvedValue(waiting);
+      ctx.prisma.status.findUnique.mockResolvedValue(done);
+      ctx.tx.task.findUniqueOrThrow.mockResolvedValue(completed);
+      return ctx;
+    };
+
+    it('completes the task and stamps completedAt when the latest request is approved', async () => {
+      const { service, tx } = complete();
+      tx.taskApprovalRequest.findFirst.mockResolvedValue({ status: 'APPROVED' });
+
+      await service.transition(user, 'task-1', { statusId: done.id }, opts);
+
+      expect(tx.taskApprovalRequest.findFirst).toHaveBeenCalledWith({
+        where: { taskId: 'task-1' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      expect(tx.task.updateMany.mock.calls[0][0].data).toMatchObject({
+        statusId: done.id,
+        completedAt: expect.any(Date),
+      });
+    });
+
+    it.each([null, 'PENDING', 'REJECTED', 'CHANGES_REQUESTED', 'CANCELLED'])(
+      'answers 409 approval_required when the latest request is %s, and writes no history',
+      async (latest) => {
+        const { service, tx, audit } = complete();
+        tx.taskApprovalRequest.findFirst.mockResolvedValue(
+          latest ? { status: latest } : null,
+        );
+
+        expect(
+          await codeOf(service.transition(user, 'task-1', { statusId: done.id }, opts)),
+        ).toBe('approval_required');
+        expect(tx.activityEvent.create).not.toHaveBeenCalled();
+        expect(audit.write).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not stamp completedAt on a move that is not a completion', async () => {
+      const { service, tx } = setup();
+
+      await service.transition(user, 'task-1', dto, opts);
+
+      expect(tx.task.updateMany.mock.calls[0][0].data).not.toHaveProperty('completedAt');
+      expect(tx.taskApprovalRequest.findFirst).not.toHaveBeenCalled();
+    });
   });
 
   it('asks for the rule’s own permission when it is a different one', async () => {

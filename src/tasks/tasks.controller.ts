@@ -175,7 +175,7 @@ export class TasksController {
   @ApiOperation({
     summary: 'Change a task’s status (task.status.change)',
     description:
-      'Only moves listed in the workflow’s transition rules are allowed. Entering a done status needs an approved approval request, so it is refused (409 approval_required) until approvals exist.',
+      'Only moves listed in the workflow’s transition rules are allowed. Entering a done status is only possible from the approval status and needs the task’s latest approval request to be approved; otherwise it is refused (409 approval_required).',
   })
   @ApiHeader({
     name: 'If-Match',
