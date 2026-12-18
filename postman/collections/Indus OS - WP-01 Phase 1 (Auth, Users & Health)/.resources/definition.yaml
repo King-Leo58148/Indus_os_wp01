@@ -27,3 +27,7 @@ variables:
     value: ""
   - key: "actionItemId"
     value: ""
+  - key: "taskId"
+    value: ""
+  - key: "commentId"
+    value: ""
