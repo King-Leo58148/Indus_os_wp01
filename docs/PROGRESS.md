@@ -129,3 +129,8 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 
 ### Docs: QA event fields and progress
 - Branch `docs/qa-event-fields-and-progress`, from `main` at `ba919bc`. Target: `feature/tasks-remaining`. Docs only.
+- PR #40 merged into `feature/tasks-remaining` at `2c6fe05`, CI green.
+
+### Idempotency-Key on review complete, approval decisions and cancel
+- Branch `feature/tasks-idempotency-actions`, from `2c6fe05`. No migration. Shared helper `src/tasks/idempotency.ts`; defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3a`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 614; e2e 682 (16 suites; 12 new cases). Mutation: disabling the replay on decisions fails 2 e2e tests.

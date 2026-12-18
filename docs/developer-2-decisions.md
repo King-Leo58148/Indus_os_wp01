@@ -458,3 +458,13 @@ The lead asked for the minimum to create a project, add and list members, and cr
 - An archived project refuses new members and lists (409 `project_archived`). A deleted project is 404.
 - Activity events `project.created`, `project.member_added`, `project.list_created`; audit `PROJECT_CREATED`, `PROJECT_MEMBER_ADDED`, `LIST_CREATED`.
 - Not built (not asked): project list, read, update, archive and delete; member removal and role change; list read, update, reorder and delete.
+
+## Idempotency-Key on review complete, approval decisions and approval cancel (18 Dec 2026)
+
+Asked by the user, per the API file. Same behaviour as the other routes that take the header:
+- `POST /reviews/{id}/complete`, `POST /approvals/{id}/decisions` and `POST /approvals/{id}/cancel` accept an optional `Idempotency-Key` (1 to 100 characters; otherwise 400). Keys are stored in `idempotency_keys` per user and route, in the same transaction as the change.
+- A repeat with the same key and the same request returns the first response, with nothing written again (no second decision, move, activity, audit or notice). The same key with other details is 409. The request fingerprint is: complete: review id, outcome, summary, approver and deadline; decision: approval id, decision and trimmed comment; cancel: approval id.
+- Permission is checked before the replay, so a repeat is refused (403) once access is lost or from another user.
+- Without a key, a repeat is still 409 `review_not_pending` or `approval_not_pending`. When two copies with one key arrive at once, the loser waits and gets the winner's response.
+- A stored response is a snapshot: a replay shows the record as it was when first answered.
+- No schema change (the table exists since PR 3.1).

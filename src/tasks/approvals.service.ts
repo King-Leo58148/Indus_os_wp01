@@ -27,8 +27,16 @@ import {
   ListTaskApprovalsQueryDto,
 } from './dto/approvals.dto';
 import { conflict, staleVersion } from './task-concurrency';
+import {
+  checkIdempotencyKey,
+  lostRace,
+  replayStored,
+  requestHashOf,
+  storeResponse,
+} from './idempotency';
 
 const CREATE_ENDPOINT = 'POST /tasks/{id}/approvals';
+const CANCEL_ENDPOINT = 'POST /approvals/{id}/cancel';
 const MAX_KEY_LENGTH = 100;
 const DEFAULT_LIMIT = 50;
 const DECISIONS_IN_ORDER = {
@@ -264,12 +272,16 @@ export class ApprovalsService {
     return dueAt;
   }
 
-  /** Needs approval.cancel. The requester, or a lead (admin, manager, project admin). */
+  /**
+   * Needs approval.cancel. The requester, or a lead (admin, manager, project
+   * admin). With an Idempotency-Key, a repeat returns the first result.
+   */
   async cancel(
     user: AuthenticatedUser,
     id: string,
-    { sourceIp }: ApprovalOptions = {},
+    { idempotencyKey, sourceIp }: ApprovalOptions = {},
   ): Promise<ApprovalResponseDto> {
+    checkIdempotencyKey(idempotencyKey);
     const approval = await this.prisma.taskApprovalRequest.findFirst({
       where: { id, task: { deletedAt: null, project: { deletedAt: null } } },
       include: {
@@ -290,6 +302,20 @@ export class ApprovalsService {
         'Only the person who requested this approval, or a lead, can cancel it',
       );
     }
+    // Permission comes first, so a repeat is refused once access is lost.
+    const requestHash = requestHashOf([id]);
+    const replay = (key: string) =>
+      replayStored<ApprovalResponseDto>(
+        this.prisma,
+        user.userId,
+        CANCEL_ENDPOINT,
+        key,
+        requestHash,
+      );
+    if (idempotencyKey) {
+      const earlier = await replay(idempotencyKey);
+      if (earlier) return earlier;
+    }
     if (approval.status !== TaskApprovalStatus.PENDING) throw this.notPending();
 
     const backTo = task.status.isApproval
@@ -298,57 +324,77 @@ export class ApprovalsService {
         })
       : null;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.taskApprovalRequest.updateMany({
-        where: { id, status: TaskApprovalStatus.PENDING },
-        data: { status: TaskApprovalStatus.CANCELLED, updatedAt: new Date() },
-      });
-      if (changed.count !== 1) throw this.notPending();
-      const row = await tx.taskApprovalRequest.findUniqueOrThrow({ where: { id } });
-      const response = toApproval(row);
-      await tx.activityEvent.create({
-        data: {
-          orgId: task.orgId,
-          entityType: 'task',
-          entityId: task.id,
-          actorId: user.userId,
-          eventType: 'task.approval_cancelled',
-          beforeJson: { status: approval.status },
-          afterJson: response as unknown as Prisma.InputJsonObject,
-          metadata: { approvalId: id },
-        },
-      });
-      // A task waiting for this approval goes back to review, or it would be
-      // stuck: nothing else leads out of Awaiting Approval (temporary default).
-      if (backTo) {
-        const moved = await tx.task.updateMany({
-          where: { id: task.id, version: task.version, deletedAt: null },
-          data: { statusId: backTo.id, version: { increment: 1 } },
+    let updated: ApprovalResponseDto;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        const changed = await tx.taskApprovalRequest.updateMany({
+          where: { id, status: TaskApprovalStatus.PENDING },
+          data: { status: TaskApprovalStatus.CANCELLED, updatedAt: new Date() },
         });
-        if (moved.count !== 1) throw staleVersion();
+        if (changed.count !== 1) throw this.notPending();
+        const row = await tx.taskApprovalRequest.findUniqueOrThrow({ where: { id } });
+        const response = toApproval(row);
         await tx.activityEvent.create({
           data: {
             orgId: task.orgId,
             entityType: 'task',
             entityId: task.id,
             actorId: user.userId,
-            eventType: 'task.status_changed',
-            beforeJson: {
-              statusId: task.status.id,
-              status: task.status.name,
-              version: task.version,
-            },
-            afterJson: {
-              statusId: backTo.id,
-              status: backTo.name,
-              version: task.version + 1,
-            },
-            metadata: { via: 'approval_cancelled', approvalId: id },
+            eventType: 'task.approval_cancelled',
+            beforeJson: { status: approval.status },
+            afterJson: response as unknown as Prisma.InputJsonObject,
+            metadata: { approvalId: id },
           },
         });
+        // A task waiting for this approval goes back to review, or it would be
+        // stuck: nothing else leads out of Awaiting Approval (temporary default).
+        if (backTo) {
+          const moved = await tx.task.updateMany({
+            where: { id: task.id, version: task.version, deletedAt: null },
+            data: { statusId: backTo.id, version: { increment: 1 } },
+          });
+          if (moved.count !== 1) throw staleVersion();
+          await tx.activityEvent.create({
+            data: {
+              orgId: task.orgId,
+              entityType: 'task',
+              entityId: task.id,
+              actorId: user.userId,
+              eventType: 'task.status_changed',
+              beforeJson: {
+                statusId: task.status.id,
+                status: task.status.name,
+                version: task.version,
+              },
+              afterJson: {
+                statusId: backTo.id,
+                status: backTo.name,
+                version: task.version + 1,
+              },
+              metadata: { via: 'approval_cancelled', approvalId: id },
+            },
+          });
+        }
+        if (idempotencyKey) {
+          await storeResponse(
+            tx,
+            user.userId,
+            CANCEL_ENDPOINT,
+            idempotencyKey,
+            requestHash,
+            response,
+          );
+        }
+        return response;
+      });
+    } catch (err) {
+      // The same request arrived twice at once and the other copy won.
+      if (idempotencyKey && lostRace(err, 'approval_not_pending')) {
+        const earlier = await replay(idempotencyKey);
+        if (earlier) return earlier;
       }
-      return response;
-    });
+      throw err;
+    }
 
     await this.audit(
       user,

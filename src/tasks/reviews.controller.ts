@@ -128,17 +128,28 @@ export class ReviewsController {
     description:
       'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. With a passing outcome plus approverId and approvalDueAt, it also asks that manager for final approval and moves the task to Awaiting Approval (the task must be in review or QA and pass the QA and review gates: 409 qa_required, review_required). Otherwise only the outcome is recorded.',
   })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Repeat the same request with the same key to get the first result again.',
+  })
   @ApiOkResponse({ type: CompleteReviewResultDto })
-  @ApiBadRequestResponse({ description: 'Invalid outcome or a missing summary' })
+  @ApiBadRequestResponse({
+    description: 'Invalid outcome, a missing summary, or an invalid Idempotency-Key',
+  })
   @ApiForbiddenResponse({ description: 'Not the named reviewer, or no review.complete' })
   @ApiNotFoundResponse({ description: 'No such review' })
-  @ApiConflictResponse({ description: 'review_not_pending' })
+  @ApiConflictResponse({
+    description: 'review_not_pending, or the Idempotency-Key was used with other details',
+  })
   complete(
     @Req() req: Request & { user: AuthenticatedUser },
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CompleteReviewDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.actions.complete(req.user, id, dto, { sourceIp: req.ip });
+    return this.actions.complete(req.user, id, dto, { idempotencyKey, sourceIp: req.ip });
   }
 
   @Post('reviews/:id/cancel')
