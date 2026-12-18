@@ -1,5 +1,5 @@
-import { Review } from '@prisma/client';
-import { ReviewResponseDto } from './dto/reviews.dto';
+import { Review, ReviewComment } from '@prisma/client';
+import { ReviewCommentResponseDto, ReviewResponseDto } from './dto/reviews.dto';
 
 export const toReview = (review: Review): ReviewResponseDto => ({
   id: review.id,
@@ -12,4 +12,13 @@ export const toReview = (review: Review): ReviewResponseDto => ({
   createdAt: review.createdAt.toISOString(),
   completedAt: review.completedAt?.toISOString() ?? null,
   completedBy: review.completedBy,
+});
+
+export const toReviewComment = (comment: ReviewComment): ReviewCommentResponseDto => ({
+  id: comment.id,
+  reviewId: comment.reviewId,
+  parentId: comment.parentId,
+  authorId: comment.authorId,
+  body: comment.body,
+  createdAt: comment.createdAt.toISOString(),
 });
