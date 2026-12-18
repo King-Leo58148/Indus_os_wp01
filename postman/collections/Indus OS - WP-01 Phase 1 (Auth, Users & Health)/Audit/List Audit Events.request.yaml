@@ -11,7 +11,7 @@ queryParams:
   - key: "pageSize"
     value: "20"
   - key: "actorId"
-    value: "{{userId}}"
+    value: "{{myUserId}}"
     disabled: true
   - key: "affectedEntity"
     value: "documents"

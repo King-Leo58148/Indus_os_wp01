@@ -9,8 +9,12 @@ type EventNotificationMapping = {
   message: string;
   /** Who gets the notification. Omitted means event.actorId (the person
    * who acted) — right for an event about your own action, wrong for one
-   * about someone else's (an assignment, an approval). */
+   * about someone else's (an assignment, an approval). A recipient equal
+   * to the actor means "you did this to yourself": no notice is sent. */
   recipientUserId?: string;
+  /** What the notice links to. Omitted means the event's own record. */
+  referenceEntity?: string;
+  referenceId?: string;
 };
 
 /** A string field from a DomainEvent's payload, or undefined if it's
@@ -22,14 +26,40 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
 }
 
 /** The first of the payload's named users who isn't the actor — so
- * cancelling your own task tells its creator, not you. Undefined (and so
- * the actor) only if everyone named is the actor or missing. */
+ * cancelling your own task tells its creator, not you. The actor (so no
+ * notice) if everyone named is the actor; undefined if none is named. */
 function firstOtherThanActor(event: DomainEvent, keys: string[]): string | undefined {
+  let named = false;
   for (const key of keys) {
     const id = payloadString(event.payload, key);
     if (id && id !== event.actorId) return id;
+    if (id) named = true;
   }
-  return undefined;
+  return named ? event.actorId : undefined;
+}
+
+/** `"Fix login"` when the payload has the task's title, else `task <id>`. */
+function taskLabel(event: DomainEvent): string {
+  const title = payloadString(event.payload, 'taskTitle');
+  return title ? `"${title}"` : `task ${event.recordId}`;
+}
+
+/** `2026-12-21 09:00 UTC` */
+function utcMinute(iso: string): string {
+  return `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** How each approval decision reads in a notice: [title, sentence]. */
+const DECISION_TEXT: Record<string, [string, string]> = {
+  APPROVED: ['Approved', 'approved'],
+  REJECTED: ['Rejected', 'rejected'],
+  CHANGES_REQUESTED: ['Changes requested', 'sent back with changes requested'],
+};
+
+/** Links the notice to the approval when the payload names one. */
+function approvalLink(event: DomainEvent): Pick<EventNotificationMapping, 'referenceEntity' | 'referenceId'> {
+  const approvalId = payloadString(event.payload, 'approvalId');
+  return approvalId ? { referenceEntity: 'approval', referenceId: approvalId } : {};
 }
 
 export const EVENT_NOTIFICATION_MAP: Record<
@@ -92,18 +122,28 @@ export const EVENT_NOTIFICATION_MAP: Record<
   }),
   // Payload field names (approverId, requestedBy) are what Dev 2 said
   // he'll send; confirm before he emits.
-  'approval.requested': (e) => ({
-    category: NotificationCategory.APPROVAL_REQUEST,
-    title: 'Approval requested',
-    message: `Task ${e.recordId} needs your approval.`,
-    recipientUserId: payloadString(e.payload, 'approverId'),
-  }),
-  'approval.decided': (e) => ({
-    category: NotificationCategory.APPROVAL_DECIDED,
-    title: 'Approval decided',
-    message: `Your approval request for task ${e.recordId} was decided.`,
-    recipientUserId: payloadString(e.payload, 'requestedBy'),
-  }),
+  'approval.requested': (e) => {
+    const dueAt = payloadString(e.payload, 'dueAt');
+    const due = dueAt && !Number.isNaN(Date.parse(dueAt)) ? ` by ${utcMinute(dueAt)}` : '';
+    return {
+      category: NotificationCategory.APPROVAL_REQUEST,
+      title: `Approval requested: ${taskLabel(e)}`,
+      message: `${taskLabel(e)} needs your approval${due}.`,
+      recipientUserId: payloadString(e.payload, 'approverId'),
+      ...approvalLink(e),
+    };
+  },
+  'approval.decided': (e) => {
+    const decision = payloadString(e.payload, 'decision');
+    const [title, outcome] = (decision && DECISION_TEXT[decision]) || ['Approval decided', 'decided'];
+    return {
+      category: NotificationCategory.APPROVAL_DECIDED,
+      title: `${title}: ${taskLabel(e)}`,
+      message: `Your approval request for ${taskLabel(e)} was ${outcome}.`,
+      recipientUserId: payloadString(e.payload, 'requestedBy'),
+      ...approvalLink(e),
+    };
+  },
 };
 
 export function registerNotificationSubscriptions(

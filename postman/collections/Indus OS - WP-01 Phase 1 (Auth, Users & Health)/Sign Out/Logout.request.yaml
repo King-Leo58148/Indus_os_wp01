@@ -1,6 +1,6 @@
 $kind: "http-request"
 name: "Logout"
-order: 6000
+order: 2000
 url: "{{baseUrl}}/auth/logout"
 method: "POST"
 headers:
