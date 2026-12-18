@@ -487,3 +487,15 @@ Built as in the lead's PDF (the user, 18 Dec 2026: the PDF wins over the API fil
 - Activity event `task.assigned` (metadata: reason, assignment id) and audit `TASK_ASSIGNED` for the POST route. PATCH still writes `task.updated`.
 - No notification and no `task.assigned` domain event yet. Two reasons: the team split gives assignment notification call sites to Developer 1, and Developer 1's event subscriber (`notifications-event.subscriber.ts`) sends a domain event's notice to `event.actorId`, so emitting `task.assigned` would notify the person who assigned the task, not the new assignee. For Developer 1.
 - E2E teardowns now delete `task_assignments` rows before tasks (12 suites), because of the RESTRICT foreign key. No application code hard-deletes tasks.
+
+## Approval responses: updatedAt (recorded 18 Dec 2026)
+
+- Every approval response (`POST /tasks/{id}/approvals`, `GET /tasks/{id}/approvals`, `GET /approvals`, `GET /approvals/{id}`, decisions, cancel, the review hand-off and `pendingApproval`) includes `updatedAt`, the time of the last status change, from `approval_requests.updated_at`. The API file's `Approval` schema has no `updated_at`. Additive field, built in PR 7.1; recorded here because it was missing from this file (found in the final endpoint check). Temporary default, like `overdue` and `decisions[]`.
+
+## Idempotency-Key on gate skips and list create (18 Dec 2026)
+
+The lead's PDF asks that retryable POSTs take an `Idempotency-Key` or have a natural deduplication key. These two had neither (found in the final endpoint check):
+- `POST /tasks/{id}/gate-skips` and `POST /projects/{id}/lists` accept an optional `Idempotency-Key`, as the other routes do (`idempotency_keys`, per user and route, saved in the same transaction as the change). The same key and details return the first response with no second event, audit entry, notice or list; other details give 409; a bad key gives 400. Fingerprints: skip = task, gate and trimmed reason; list = project, name and position.
+- The permission check comes before the replay (403 once access is lost). Without a key, nothing changes: a retry makes a second skip or list.
+- List create keeps its checks in the same order as before (missing project 404, archived project 409, then permission), so a retry that arrives after the project was archived gets 409 `project_archived`, not the first response.
+- Not in the API file: neither route is in it (gate skips are gap G2; lists come from document 03).
