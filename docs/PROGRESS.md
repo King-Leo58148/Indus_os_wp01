@@ -97,3 +97,4 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - PR #35 (7.4) merged into `feature/tasks-remaining` at `a2b7967`, CI green. 6.4 (change reviewer) was already merged as #19; nothing in the lead's decisions changes it.
 - Branch `feature/tasks-2.3-delete`, from `a2b7967`. No migration. `DELETE /tasks/{id}` (204, soft, `task.delete`, `If-Match`, 409 `open_subtasks`).
 - Open for the lead: type changes through PATCH change the gates (decisions file, "PR 2.3: delete").
+- Checks (throwaway Postgres `localhost:55432`, database `indus_d2`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 587; e2e 650 (15 suites; 15 new delete cases in `tasks-update`).
