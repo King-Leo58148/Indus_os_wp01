@@ -38,7 +38,7 @@ function setup() {
       count: jest.fn().mockResolvedValue(0),
     },
     activityEvent: { create: jest.fn() },
-    taskAssignment: { create: jest.fn() },
+    taskAssignment: { create: jest.fn().mockResolvedValue({ id: 'a-1' }) },
   };
   const prisma = {
     task: { findFirst: jest.fn().mockResolvedValue(stored) },
@@ -51,8 +51,14 @@ function setup() {
     assignmentBlock: jest.fn().mockResolvedValue(null),
   };
   const audit = { write: jest.fn() };
-  const service = new TaskUpdatesService(prisma as never, access as never, audit);
-  return { service, prisma, tx, access, audit };
+  const eventBus = { emit: jest.fn() };
+  const service = new TaskUpdatesService(
+    prisma as never,
+    access as never,
+    audit,
+    eventBus,
+  );
+  return { service, prisma, tx, access, audit, eventBus };
 }
 
 const user = { userId: 'user-1', roles: ['EMPLOYEE'], sessionId: 's-1' } as never;
@@ -348,11 +354,68 @@ describe('TaskUpdatesService.update', () => {
     });
 
     it('adds no assignment history when the assignee does not change', async () => {
-      const { service, tx } = setup();
+      const { service, tx, eventBus } = setup();
 
       await service.update(user, 'task-1', { title: 'New title' }, opts);
 
       expect(tx.taskAssignment.create).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('emits task.assigned after a change of assignee, keyed by the history row', async () => {
+      const { service, tx, audit, eventBus } = setup();
+      tx.task.findUniqueOrThrow.mockResolvedValue({
+        ...stored,
+        assigneeId: 'assignee-2',
+        version: 4,
+      });
+
+      await service.update(user, 'task-1', { assigneeId: 'assignee-2' }, opts);
+
+      expect(eventBus.emit).toHaveBeenCalledTimes(1);
+      expect(eventBus.emit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: 'task.assigned',
+          recordId: 'task-1',
+          actorId: 'user-1',
+          idempotencyKey: 'task.assigned:a-1',
+          orgId: 'org-1',
+          payload: {
+            taskId: 'task-1',
+            assigneeId: 'assignee-2',
+            previousAssigneeId: 'assignee-1',
+            assignmentId: 'a-1',
+            via: 'update',
+          },
+        }),
+      );
+      expect(audit.write.mock.invocationCallOrder[0]).toBeLessThan(
+        eventBus.emit.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('emits nothing when the assignee is removed', async () => {
+      const { service, tx, eventBus } = setup();
+      tx.task.findUniqueOrThrow.mockResolvedValue({
+        ...stored,
+        assigneeId: null,
+        version: 4,
+      });
+
+      await service.update(user, 'task-1', { assigneeId: null }, opts);
+
+      expect(tx.taskAssignment.create).toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('emits nothing when the write loses to another change (409)', async () => {
+      const { service, tx, eventBus } = setup();
+      tx.task.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.update(user, 'task-1', { assigneeId: 'assignee-2' }, opts),
+      ).rejects.toThrow(HttpException);
+      expect(eventBus.emit).not.toHaveBeenCalled();
     });
 
     it('answers 422 when the new assignee is the reviewer', async () => {
