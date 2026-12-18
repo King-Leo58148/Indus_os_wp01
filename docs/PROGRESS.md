@@ -116,3 +116,16 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Skipped: assignments with history (undefined; question for the lead); 4.1 subtasks (Developer 1's notification call-site PR is not in `main`: #27 added categories and routing only, and no task code publishes TASK_ASSIGNED yet).
 - Open for the lead: minimum fields of Developer 3's QA event; type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
 - Next: snapshot `snapshot/tasks-for-main-3` and a draft PR to `main` (not merged). It supersedes draft PR #33.
+
+## After run 2 (18 Dec 2026)
+
+- PR #39 (snapshot 3, `feature/tasks-remaining` at `a6b23e6`) merged into `main` at `ba919bc` on the user's instruction; CI green after the merge. Draft PR #33 shows as merged, because its commits are in #39. `main` and `feature/tasks-remaining` now have the same content.
+- QA gap check (no change made): the lead's minimum QA event fields were compared with the PR 6.3 QA gate. The gaps (storage, blocking defects, ordering, duplicates, source, actor, manual reviews) are recorded in the decisions file, "QA event: the lead's minimum fields".
+- Throwaway container `indus-e2e-tmp` and its volume removed. The `postgres:16` image I had pulled earlier removed to free disk (1.2 GB free afterwards).
+
+## Run 3 (18 Dec 2026)
+
+Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval decisions and approval cancel; (3) `pending_approval` on the task response; (4) assignments with history (PDF wins over the API file).
+
+### Docs: QA event fields and progress
+- Branch `docs/qa-event-fields-and-progress`, from `main` at `ba919bc`. Target: `feature/tasks-remaining`. Docs only.
