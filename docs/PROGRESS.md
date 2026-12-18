@@ -155,3 +155,10 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - Blockers for Developer 1: assignment notifications; the event subscriber sends a domain event's notice to the actor, so `task.assigned` is not emitted yet.
 - Open for the lead: the QA event gaps (decisions file, "QA event: the lead's minimum fields"); type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
 - Not started (out of this run's scope): 4.1 subtasks, 4.3 history, 5.x criteria, the QA consumer.
+
+## Run 4 (18 Dec 2026)
+
+### Test fix: admin list checks independent of other suites
+- PR #45 (snapshot 4) is a draft to `main`, not merged. Its first CI run failed once in `tasks-reviews` › `GET /reviews` (admin page 1 of every review in the database did not contain the test's backdated reviews); the re-run passed.
+- Branch `test/isolate-admin-list-assertions`, from `0eac36b`. Test-only. Three admin checks in `tasks-reviews` and `tasks-approvals` now filter on a reviewer or approver that only the test uses, instead of reading page 1 of all rows. No timeout changed.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_f1`): schema diff 0; lint, format, typecheck, build clean; unit 631; e2e 710 three times in a row. With 150 newer reviews and approvals from another organisation added, the old tests fail (2) and the new ones pass.

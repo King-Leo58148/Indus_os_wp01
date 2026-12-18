@@ -551,7 +551,13 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
     });
 
     it('GET /approvals shows only readable projects, filters, and refuses a foreign cursor', async () => {
-      const mine = await seedApproval(await makeApprovable(), '2026-12-05T10:00:00Z');
+      // An approver only this test uses: an admin sees every approval in the
+      // database, and other suites add approvals at the same time, so the
+      // admin's checks are filtered to this test's own approvals.
+      const solo = await createUser('MANAGER');
+      const mine = await seedApproval(await makeApprovable(), '2026-12-05T10:00:00Z', {
+        approverId: solo.id,
+      });
       const theirTask = await makeTask({
         project: otherProjectId,
         list: otherListId,
@@ -573,12 +579,16 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
         users.elsewhere,
         '/approvals?limit=100',
       ).expect(200);
-      const asAdmin = await send('get', users.admin, '/approvals?limit=100').expect(200);
+      const asAdminMine = await send(
+        'get',
+        users.admin,
+        `/approvals?approverId=${solo.id}&limit=100`,
+      ).expect(200);
       expect(idsOf(asMember)).toContain(mine.id);
       expect(idsOf(asMember)).not.toContain(theirs.id);
       expect(idsOf(asElsewhere)).toContain(theirs.id);
       expect(idsOf(asElsewhere)).not.toContain(mine.id);
-      expect(idsOf(asAdmin)).toEqual(expect.arrayContaining([mine.id, theirs.id]));
+      expect(idsOf(asAdminMine)).toEqual([mine.id]);
       expect((await send('get', users.outsider, '/approvals').expect(200)).body).toEqual({
         data: [],
         next_cursor: null,
@@ -593,10 +603,15 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
       const byStatus = await send(
         'get',
         users.admin,
-        '/approvals?status=APPROVED&limit=100',
+        `/approvals?status=APPROVED&approverId=${users.elsewhere.id}&limit=100`,
       ).expect(200);
-      expect(idsOf(byStatus)).toContain(theirs.id);
-      expect(idsOf(byStatus)).not.toContain(mine.id);
+      expect(idsOf(byStatus)).toEqual([theirs.id]);
+      const pendingOnly = await send(
+        'get',
+        users.admin,
+        `/approvals?status=APPROVED&approverId=${solo.id}&limit=100`,
+      ).expect(200);
+      expect(idsOf(pendingOnly)).toEqual([]);
       const leak = await send(
         'get',
         users.member,
