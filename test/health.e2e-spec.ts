@@ -18,8 +18,13 @@ describe('Health (e2e)', () => {
     expect(res.body.status).toBe('ok');
   });
 
-  it('rejects a protected route without a token, using the error envelope', async () => {
+  it('rejects a protected route without a token, as RFC 7807 problem+json', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/users/me').expect(401);
-    expect(res.body).toMatchObject({ success: false, statusCode: 401 });
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(res.body).toMatchObject({
+      type: 'about:blank',
+      title: 'Unauthorized',
+      status: 401,
+    });
   });
 });
