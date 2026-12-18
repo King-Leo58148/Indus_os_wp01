@@ -65,13 +65,18 @@ PDF (not just a summary of it):**
   which remain Dev 2's per the ownership table (§3) regardless of any
   informal chat-based split that was never written into a governing
   document.
-- The leadership doc's API conventions (its §4) state outright that the
-  Indus PM REST specification uses RFC 7807 `problem+json` for errors.
-  This codebase uses a plain envelope (`{success, statusCode, error,
-  message, path, timestamp}`) instead, and always has — that's a real,
-  unresolved deviation from the signed-off spec, not a settled decision.
-  Flagged to the Technical Lead (Desmond) for a written call; no code
-  change pending either way until that answer comes back.
+- **Resolved 2026-12-18:** the leadership doc's API conventions (its §4)
+  state outright that the Indus PM REST specification uses RFC 7807
+  `problem+json` for errors. This codebase used a plain envelope
+  (`{success, statusCode, error, message, path, timestamp}`) instead
+  since early in the build, despite the spec requiring problem+json from
+  the start — not a decision anyone had actually made either way.
+  `GlobalExceptionFilter` now emits `application/problem+json`
+  (`type`/`title`/`status`/`detail`/`instance`, plus `error`/`message`
+  kept as extension members for existing callers — see README). Jerry
+  confirmed to proceed directly from the written spec rather than wait
+  on a separate Technical Lead sign-off for a requirement the governing
+  document already states plainly.
 
 ---
 
