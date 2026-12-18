@@ -1,0 +1,8 @@
+$kind: "collection"
+name: "Approvals"
+order: 6200
+description: |-
+  Approval requests on the task. The approver must be a project member
+  who is not you (the requester), the assignee or the reviewer, so
+  Decide Approval runs with approverAccessToken (log in as
+  approverUserId and paste their access token).

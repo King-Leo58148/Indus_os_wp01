@@ -62,9 +62,15 @@ export class NotificationsService implements INotificationPublisher {
 
   async publishFromEvent(
     event: DomainEvent,
-    mapping: { category: NotificationCategory; title: string; message: string },
+    mapping: {
+      category: NotificationCategory;
+      title: string;
+      message: string;
+      recipientUserId?: string;
+    },
   ): Promise<void> {
-    const recipient = await this.prisma.user.findUnique({ where: { id: event.actorId } });
+    const recipientUserId = mapping.recipientUserId ?? event.actorId;
+    const recipient = await this.prisma.user.findUnique({ where: { id: recipientUserId } });
     const prefs = this.preferencesOf(recipient);
     if (this.isMuted(prefs, mapping.category)) {
       return;
@@ -73,7 +79,7 @@ export class NotificationsService implements INotificationPublisher {
     try {
       await this.prisma.notification.create({
         data: {
-          recipientUserId: event.actorId,
+          recipientUserId,
           category: mapping.category,
           title: mapping.title,
           message: mapping.message,

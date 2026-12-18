@@ -588,6 +588,7 @@ describe('TaskTransitionsService cancel and reopen', () => {
         recordId: 'task-1',
         actorId: 'creator-1',
         orgId: 'org-1',
+        payload: { taskId: 'task-1', assigneeId: 'assignee-1', createdBy: 'creator-1' },
       }),
     );
   });

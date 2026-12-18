@@ -1,0 +1,17 @@
+$kind: "http-request"
+name: "Cancel Task Without Reason"
+order: 2500
+url: "{{baseUrl}}/tasks/{{taskId}}/cancel"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+  If-Match: "{{taskVersion}}"
+body:
+  type: "json"
+  content: "{}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 422', () => pm.response.to.have.status(422));
+    language: "text/javascript"

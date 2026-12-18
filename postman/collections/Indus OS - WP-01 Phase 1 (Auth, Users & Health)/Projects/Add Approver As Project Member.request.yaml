@@ -1,0 +1,20 @@
+$kind: "http-request"
+name: "Add Approver As Project Member"
+order: 2500
+url: "{{baseUrl}}/projects/{{projectId}}/members"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"userId\": \"{{approverUserId}}\",\n  \"role\": \"MEMBER\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      pm.test('adds the approver', () => {
+        pm.expect(pm.response.json().userId).to.eql(pm.collectionVariables.get('approverUserId'));
+      });
+    language: "text/javascript"

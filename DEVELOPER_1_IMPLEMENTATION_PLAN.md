@@ -54,17 +54,32 @@ PDF (not just a summary of it):**
 - The leadership doc's event-flow table (its §5) settles a real
   ownership question: `task.assigned`/`task.submitted`/`task.reviewed`/
   `approval.requested`/`approval.decided` are all **produced by Dev 2,
-  consumed by Dev 1 for notification + audit**. The first three are
-  already wired in `EVENT_NOTIFICATION_MAP`
-  (`src/notifications/notifications-event.subscriber.ts`); the approval
-  pair can't be wired yet because `approval.requested`/`approval.decided`
-  aren't in `DomainEventName` yet — that's Dev 2's contracts PR to add,
-  and the subscriber entries are Dev 1's to add right after. This is a
-  real, scoped, currently-blocked (not stuck) piece of Dev 1 work — not
-  the same thing as task history/acceptance criteria/change requests,
-  which remain Dev 2's per the ownership table (§3) regardless of any
-  informal chat-based split that was never written into a governing
-  document.
+  consumed by Dev 1 for notification + audit**. Not the same thing as
+  task history/acceptance criteria/change requests, which remain Dev 2's
+  per the ownership table (§3) regardless of any informal chat-based
+  split that was never written into a governing document.
+- **2026-12-18, following Jude's review of his own emit plan:** while
+  checking the payload he'd need to send for `approval.requested`/
+  `approval.decided`, he caught that `EVENT_NOTIFICATION_MAP`
+  (`src/notifications/notifications-event.subscriber.ts`) only ever
+  notified `event.actorId` — "who performed the action" — which is
+  wrong for an event about someone *else* (an assignment's assignee, an
+  approval's approver/requester). It had gone unnoticed because
+  `task.assigned`/`task.submitted`/`task.reviewed`/etc. have map entries
+  but nothing has ever actually called `eventBus.emit` for them. Fixed:
+  mapping functions can now set `recipientUserId`, resolved from the
+  event's payload, overriding the `actorId` default. `task.assigned` →
+  `payload.assigneeId`. Added `approval.requested`/`approval.decided` to
+  `DomainEventName` and `EVENT_NOTIFICATION_MAP` myself (→
+  `payload.approverId`/`payload.requestedBy`) rather than waiting on
+  Jude's contracts PR for just the two literal names, since the map's
+  `Record<DomainEventName, ...>` type means the names and the entries
+  have to land together — he can now emit both without touching this
+  file, as long as his payload carries those two field names. The three
+  genuinely live events had the same bug and are fixed too:
+  `document.approved` → document owner; `task.cancelled`/`task.reopened`
+  → assignee, or creator if the assignee acted. `approval.decided` got
+  its own `APPROVAL_DECIDED` category (additive enum migration).
 - **Resolved 2026-12-18:** the leadership doc's API conventions (its §4)
   state outright that the Indus PM REST specification uses RFC 7807
   `problem+json` for errors. This codebase used a plain envelope
@@ -119,7 +134,7 @@ To build, migrate, and test your domain completely independently—while allowin
   - PostgreSQL connectivity + centralized ORM migration setup.
   - Global `ValidationPipe` (DTO validation), global exception filter (predictable error envelope), and Swagger/OpenAPI (`/api/docs`).
   - Environment config validation (no secrets committed) + base `/health` endpoint.
-  - Typed `IEventBus` & event contracts (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) including `recordId`, `actorId`, `timestamp`, `correlationId`, `idempotencyKey`, `orgId` and `schemaVersion` — matches the leadership plan's event-envelope minimum (its §5: `event_id`/`event_type`/`occurred_at`/`actor_id`/org-scope/`entity_id`/`correlation_id`/`schema_version`), camelCase per this codebase's JSON convention rather than its snake_case wording. `approval.requested`/`approval.decided` and `task.assigned`'s own reviewer-change variant aren't in the list yet — pending Dev 2's contracts PR.
+  - Typed `IEventBus` & event contracts (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`, `approval.requested`, `approval.decided`) including `recordId`, `actorId`, `timestamp`, `correlationId`, `idempotencyKey`, `orgId` and `schemaVersion` — matches the leadership plan's event-envelope minimum (its §5: `event_id`/`event_type`/`occurred_at`/`actor_id`/org-scope/`entity_id`/`correlation_id`/`schema_version`), camelCase per this codebase's JSON convention rather than its snake_case wording. `task.assigned`'s own reviewer-change variant still isn't in the list — not asked for yet. `approval.requested`/`approval.decided` are in the type and in `EVENT_NOTIFICATION_MAP`, but Dev 2 hasn't started emitting either one.
 - **Phase Gate:**
   - Fresh checkout boots with documented commands; migrations run on an empty database; `/health` and `/api/docs` are accessible; `contracts/` is merged to the shared integration branch.
 

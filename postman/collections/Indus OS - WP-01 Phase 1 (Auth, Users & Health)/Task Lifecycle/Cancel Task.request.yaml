@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "Cancel Task"
+order: 3000
+url: "{{baseUrl}}/tasks/{{taskId}}/cancel"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+  If-Match: "{{taskVersion}}"
+body:
+  type: "json"
+  content: "{\n  \"reason\": \"Superseded by another task\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('cancels with the reason', () => {
+        pm.expect(res.cancelledAt).to.be.a('string');
+        pm.expect(res.cancelReason).to.eql('Superseded by another task');
+      });
+
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"

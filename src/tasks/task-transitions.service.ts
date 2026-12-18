@@ -244,7 +244,10 @@ export class TaskTransitionsService {
 
     await this.audit(kind, user, updated, task.status, reason, sourceIp);
     if (kind === TransitionKind.CANCEL || kind === TransitionKind.REOPEN) {
-      await this.notify(kind, user, task.orgId, updated.id);
+      await this.notify(kind, user, task.orgId, updated.id, {
+        assigneeId: task.assigneeId,
+        createdBy: task.createdBy,
+      });
     }
     return updated;
   }
@@ -428,6 +431,7 @@ export class TaskTransitionsService {
     user: AuthenticatedUser,
     orgId: string,
     taskId: string,
+    people: { assigneeId: string | null; createdBy: string },
   ): Promise<void> {
     try {
       await this.eventBus.emit({
@@ -439,7 +443,7 @@ export class TaskTransitionsService {
         idempotencyKey: randomUUID(),
         orgId,
         schemaVersion: '1.0',
-        payload: { taskId },
+        payload: { taskId, assigneeId: people.assigneeId, createdBy: people.createdBy },
       });
     } catch (err) {
       this.logger.error(

@@ -1,0 +1,18 @@
+$kind: "http-request"
+name: "Get Deleted Task"
+order: 6000
+url: "{{baseUrl}}/tasks/{{taskId}}"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 404', () => pm.response.to.have.status(404));
+
+      pm.test('is RFC 7807 problem+json', () => {
+        pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');
+      });
+
+      pm.test('error code is Not Found', () => pm.expect(pm.response.json().error).to.eql('Not Found'));
+    language: "text/javascript"

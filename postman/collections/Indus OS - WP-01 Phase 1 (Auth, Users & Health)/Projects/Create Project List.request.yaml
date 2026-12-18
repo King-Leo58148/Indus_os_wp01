@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Create Project List"
+order: 4000
+url: "{{baseUrl}}/projects/{{projectId}}/lists"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"name\": \"Backlog\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the list in this project', () => {
+        pm.expect(res.projectId).to.eql(pm.collectionVariables.get('projectId'));
+        pm.expect(res.name).to.eql('Backlog');
+      });
+
+      if (res.id) { pm.collectionVariables.set('listId', res.id); }
+    language: "text/javascript"
