@@ -21,6 +21,17 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
   return typeof value === 'string' ? value : undefined;
 }
 
+/** The first of the payload's named users who isn't the actor — so
+ * cancelling your own task tells its creator, not you. Undefined (and so
+ * the actor) only if everyone named is the actor or missing. */
+function firstOtherThanActor(event: DomainEvent, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const id = payloadString(event.payload, key);
+    if (id && id !== event.actorId) return id;
+  }
+  return undefined;
+}
+
 export const EVENT_NOTIFICATION_MAP: Record<
   DomainEventName,
   (event: DomainEvent) => EventNotificationMapping
@@ -60,26 +71,27 @@ export const EVENT_NOTIFICATION_MAP: Record<
     category: NotificationCategory.TASK_REOPENED,
     title: 'Task reopened',
     message: `Task ${e.recordId} was reopened.`,
+    recipientUserId: firstOtherThanActor(e, ['assigneeId', 'createdBy']),
   }),
   'task.cancelled': (e) => ({
     category: NotificationCategory.TASK_CANCELLED,
     title: 'Task cancelled',
     message: `Task ${e.recordId} was cancelled.`,
+    recipientUserId: firstOtherThanActor(e, ['assigneeId', 'createdBy']),
   }),
   'document.approved': (e) => ({
     category: NotificationCategory.PROJECT_UPDATE,
     title: 'Document approved',
     message: `Document ${e.recordId} was approved.`,
+    recipientUserId: payloadString(e.payload, 'ownerUserId'),
   }),
   'github.pull_request.updated': (e) => ({
     category: NotificationCategory.PROJECT_UPDATE,
     title: 'Pull request updated',
     message: `Pull request ${e.recordId} was updated.`,
   }),
-  // Stubbed ahead of Dev 2's contracts PR — field names (approverId,
-  // requestedBy) are what he said he'll send; confirm before he emits.
-  // No dedicated NotificationCategory for a decided approval yet (would
-  // need a migration), so it falls back to PROJECT_UPDATE for now.
+  // Payload field names (approverId, requestedBy) are what Dev 2 said
+  // he'll send; confirm before he emits.
   'approval.requested': (e) => ({
     category: NotificationCategory.APPROVAL_REQUEST,
     title: 'Approval requested',
@@ -87,7 +99,7 @@ export const EVENT_NOTIFICATION_MAP: Record<
     recipientUserId: payloadString(e.payload, 'approverId'),
   }),
   'approval.decided': (e) => ({
-    category: NotificationCategory.PROJECT_UPDATE,
+    category: NotificationCategory.APPROVAL_DECIDED,
     title: 'Approval decided',
     message: `Your approval request for task ${e.recordId} was decided.`,
     recipientUserId: payloadString(e.payload, 'requestedBy'),

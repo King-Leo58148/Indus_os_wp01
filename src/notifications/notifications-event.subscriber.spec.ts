@@ -110,6 +110,60 @@ describe('registerNotificationSubscriptions', () => {
       expect(mapping.recipientUserId).toBe('requester-1');
     });
 
+    it('approval.decided uses the APPROVAL_DECIDED category', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.decided']({
+        ...baseEvent,
+        eventName: 'approval.decided',
+      });
+      expect(mapping.category).toBe('APPROVAL_DECIDED');
+    });
+
+    it('document.approved points at the document owner, not the approver', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['document.approved']({
+        ...baseEvent,
+        eventName: 'document.approved',
+        actorId: 'approver-1',
+        payload: { ownerUserId: 'owner-1' },
+      });
+      expect(mapping.recipientUserId).toBe('owner-1');
+    });
+
+    it.each(['task.cancelled', 'task.reopened'] as const)(
+      '%s notifies the assignee when someone else acted',
+      (name) => {
+        const mapping = EVENT_NOTIFICATION_MAP[name]({
+          ...baseEvent,
+          eventName: name,
+          actorId: 'lead-1',
+          payload: { assigneeId: 'assignee-1', createdBy: 'creator-1' },
+        });
+        expect(mapping.recipientUserId).toBe('assignee-1');
+      },
+    );
+
+    it.each(['task.cancelled', 'task.reopened'] as const)(
+      '%s notifies the creator when the assignee acted on their own task',
+      (name) => {
+        const mapping = EVENT_NOTIFICATION_MAP[name]({
+          ...baseEvent,
+          eventName: name,
+          actorId: 'assignee-1',
+          payload: { assigneeId: 'assignee-1', createdBy: 'creator-1' },
+        });
+        expect(mapping.recipientUserId).toBe('creator-1');
+      },
+    );
+
+    it('task.cancelled falls back to the actor when they are both assignee and creator', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['task.cancelled']({
+        ...baseEvent,
+        eventName: 'task.cancelled',
+        actorId: 'solo-1',
+        payload: { assigneeId: 'solo-1', createdBy: 'solo-1' },
+      });
+      expect(mapping.recipientUserId).toBeUndefined();
+    });
+
     it('falls back to undefined (resolved to the actor downstream) when the payload field is missing', () => {
       const mapping = EVENT_NOTIFICATION_MAP['task.assigned'](baseEvent);
       expect(mapping.recipientUserId).toBeUndefined();

@@ -57,6 +57,7 @@ enum NotificationCategory {
   SYSTEM_ALERT
   TASK_REOPENED
   TASK_CANCELLED
+  APPROVAL_DECIDED
 }
 
 model User {

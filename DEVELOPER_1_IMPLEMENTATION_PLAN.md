@@ -75,13 +75,11 @@ PDF (not just a summary of it):**
   Jude's contracts PR for just the two literal names, since the map's
   `Record<DomainEventName, ...>` type means the names and the entries
   have to land together — he can now emit both without touching this
-  file, as long as his payload carries those two field names. Flagged,
-  not fixed: `task.reopened`/`task.cancelled`/`document.approved` are
-  the only genuinely live events today, and all three almost certainly
-  have the same bug (e.g. `document.approved`'s `actorId` is the
-  approver, so it notifies them that they approved it, not the
-  document's owner) — out of scope for what was asked, but the fix is
-  the same `recipientUserId` mechanism.
+  file, as long as his payload carries those two field names. The three
+  genuinely live events had the same bug and are fixed too:
+  `document.approved` → document owner; `task.cancelled`/`task.reopened`
+  → assignee, or creator if the assignee acted. `approval.decided` got
+  its own `APPROVAL_DECIDED` category (additive enum migration).
 - **Resolved 2026-12-18:** the leadership doc's API conventions (its §4)
   state outright that the Indus PM REST specification uses RFC 7807
   `problem+json` for errors. This codebase used a plain envelope

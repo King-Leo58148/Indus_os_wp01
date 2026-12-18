@@ -275,7 +275,7 @@ export class DocumentsService {
         idempotencyKey: approval.id,
         orgId: await this.resolveOrgId(),
         schemaVersion: '1.0',
-        payload: { documentId, title: document.title },
+        payload: { documentId, title: document.title, ownerUserId: document.ownerUserId },
       });
     }
 
