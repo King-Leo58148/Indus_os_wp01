@@ -52,5 +52,5 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
   ```
   Rollback: `DROP TABLE "approval_decisions"; DROP TYPE "TaskApprovalOutcome";` and delete its `_prisma_migrations` row. Safe only before decisions exist.
 - Route: `POST /approvals/{id}/decisions` (200). Reads gain `decisions[]`. Defaults: decisions file, "PR 7.2".
-- Checks (throwaway Postgres `localhost:55432`, database `indus_t72b`): migrations from empty, schema diff 0; lint, format, typecheck, build clean; unit 471; e2e 573 (13 suites, 20 new). Existing approvals suite teardown now deletes decisions first.
+- Checks (throwaway Postgres `localhost:55432`, database `indus_t72b`): migrations from empty, schema diff 0; lint, format, typecheck, build clean; unit 477; e2e 573 (13 suites, 20 new), after merging main (PR #27); at-main database also diff 0. Existing approvals suite teardown now deletes decisions first.
 - Skipped: nothing. Untested: a database-level immutability trigger (not built).
