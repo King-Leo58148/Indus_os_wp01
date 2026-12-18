@@ -4,6 +4,7 @@ describe('ReportingController', () => {
   const mockReportingService = {
     getWorkload: jest.fn(),
     getProjectHealth: jest.fn(),
+    getApprovalBottlenecks: jest.fn(),
   };
   let controller: ReportingController;
 
@@ -26,5 +27,13 @@ describe('ReportingController', () => {
     await controller.getProjectHealth();
 
     expect(mockReportingService.getProjectHealth).toHaveBeenCalledWith();
+  });
+
+  it('getApprovalBottlenecks calls service.getApprovalBottlenecks', async () => {
+    mockReportingService.getApprovalBottlenecks.mockResolvedValue([]);
+
+    await controller.getApprovalBottlenecks();
+
+    expect(mockReportingService.getApprovalBottlenecks).toHaveBeenCalledWith();
   });
 });

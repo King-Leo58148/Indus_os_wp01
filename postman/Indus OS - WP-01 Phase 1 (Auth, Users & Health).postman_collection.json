@@ -2681,6 +2681,58 @@
               }
             }
           ]
+        },
+        {
+          "name": "Get Approval Bottlenecks Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/approval-bottlenecks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "approval-bottlenecks"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('returns raw approval counts per project', () => {",
+                  "  pm.expect(res).to.be.an('array');",
+                  "  for (const row of res) {",
+                  "    pm.expect(row).to.have.all.keys(",
+                  "      'projectId', 'projectName', 'pendingApprovals',",
+                  "      'overduePendingApprovals', 'approvedCount', 'rejectedCount',",
+                  "      'changesRequestedCount', 'cancelledCount', 'totalApprovals',",
+                  "    );",
+                  "    pm.expect(row.totalApprovals).to.eql(",
+                  "      row.pendingApprovals + row.approvedCount + row.rejectedCount",
+                  "        + row.changesRequestedCount + row.cancelledCount,",
+                  "    );",
+                  "    pm.expect(row.pendingApprovals).to.be.at.least(row.overduePendingApprovals);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     }
