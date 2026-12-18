@@ -176,3 +176,11 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - `main` had #49 (approval bottlenecks report), #50 (docs) and #51 (RFC 7807 problem+json errors), all by others. Branch `docs/sync-main-into-tasks-remaining`, from `cf25453`, merges `main` in.
 - One conflict, in the README notification note: kept `main`'s text and corrected it to the code (approval and gate-skip notices are sent directly through `INotificationPublisher`; no Developer 2 contracts PR exists). README §9 and the decisions file now record problem+json errors.
 
+### Merge `main` (#55, #56) into `feature/tasks-remaining`
+- PR #57, no conflicts, merged at `17d8d0d` after green CI. Checks (database `indus_sync2`): schema diff 0; unit 646; e2e 720.
+
+### PR A: emit task.assigned
+- Branch `feature/emit-task-assigned`, from `17d8d0d`. No migration. `task.assigned` is emitted from task create, PATCH (assignee change to a user) and `POST /tasks/{id}/assignments`, with key `task.assigned:<assignmentId>`. Defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_assigned`): schema diff 0; lint, format, typecheck, build clean; unit 656; e2e 726 (6 new cases in `tasks-assignments`). Mutations: a random key fails 3 unit and 2 e2e tests; no emit on PATCH fails 1 unit and 1 e2e test.
+- PR B (approval events, removing the direct approval notices) waits for Developer 1's subscriber text and my OK.
+

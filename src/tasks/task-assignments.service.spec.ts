@@ -54,8 +54,14 @@ function setup() {
     assignmentBlock: jest.fn().mockResolvedValue(null),
   };
   const audit = { write: jest.fn() };
-  const service = new TaskAssignmentsService(prisma as never, access as never, audit);
-  return { service, prisma, tx, access, audit };
+  const eventBus = { emit: jest.fn() };
+  const service = new TaskAssignmentsService(
+    prisma as never,
+    access as never,
+    audit,
+    eventBus,
+  );
+  return { service, prisma, tx, access, audit, eventBus };
 }
 
 const user = { userId: 'user-1', roles: ['EMPLOYEE'], sessionId: 's-1' } as never;
@@ -96,6 +102,58 @@ describe('TaskAssignmentsService.assign', () => {
     );
   });
 
+  it('emits task.assigned after the change, keyed by the assignment', async () => {
+    const { service, eventBus, audit } = setup();
+
+    await service.assign(user, 'task-1', dto, opts);
+
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'task.assigned',
+        recordId: 'task-1',
+        actorId: 'user-1',
+        idempotencyKey: 'task.assigned:a-1',
+        orgId: 'org-1',
+        schemaVersion: '1.0',
+        payload: {
+          taskId: 'task-1',
+          assigneeId: 'new-1',
+          previousAssigneeId: 'old-1',
+          assignmentId: 'a-1',
+          via: 'assignment',
+        },
+      }),
+    );
+    // After the audit entry, as for task.cancelled and task.reopened.
+    expect(audit.write.mock.invocationCallOrder[0]).toBeLessThan(
+      eventBus.emit.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('emits even when the actor assigns the task to themselves', async () => {
+    // Whether the assignee is then notified about their own action is
+    // Developer 1's decision, in the notification subscriber.
+    const { service, eventBus, tx } = setup();
+    tx.taskAssignment.create.mockResolvedValue({ ...assignment, assigneeId: 'user-1' });
+    await service.assign(user, 'task-1', { assigneeId: 'user-1', reason: 'Mine' }, opts);
+    expect(eventBus.emit.mock.calls[0][0]).toMatchObject({
+      actorId: 'user-1',
+      payload: { assigneeId: 'user-1' },
+    });
+  });
+
+  it('logs a failed emit instead of failing the change', async () => {
+    const { service, eventBus } = setup();
+    eventBus.emit.mockRejectedValue(new Error('bus down'));
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await expect(service.assign(user, 'task-1', dto, opts)).resolves.toMatchObject({
+      id: 'a-1',
+    });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it('checks permission before anything else, and answers 404 for a missing task', async () => {
     const { service, access, prisma } = setup();
     access.assertCan.mockRejectedValue(new ForbiddenException());
@@ -123,9 +181,10 @@ describe('TaskAssignmentsService.assign', () => {
     ],
     ['the current assignee', { assigneeId: 'old-1', reason: 'x' }, BadRequestException],
   ])('refuses %s, writing nothing', async (_n, body, error) => {
-    const { service, prisma } = setup();
+    const { service, prisma, eventBus } = setup();
     await expect(service.assign(user, 'task-1', body, opts)).rejects.toThrow(error);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(eventBus.emit).not.toHaveBeenCalled();
   });
 
   it.each(['NOT_MEMBER', 'VIEWER'])(
@@ -151,6 +210,8 @@ describe('TaskAssignmentsService.assign', () => {
       'changed since you read it',
     );
     expect(raced.tx.taskAssignment.create).not.toHaveBeenCalled();
+    expect(stale.eventBus.emit).not.toHaveBeenCalled();
+    expect(raced.eventBus.emit).not.toHaveBeenCalled();
   });
 
   it('logs a failed audit write instead of failing the change', async () => {
