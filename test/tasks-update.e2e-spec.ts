@@ -769,4 +769,110 @@ describe('Tasks: update (e2e)', () => {
       ].sort(),
     );
   });
+
+  describe('DELETE /tasks/{id} (soft delete)', () => {
+    const del = (
+      user: TestUser | null,
+      taskId: string,
+      headers: Record<string, string> = { 'If-Match': '1' },
+    ) => {
+      const req = request(app.getHttpServer()).delete(`/api/v1/tasks/${taskId}`);
+      if (user) req.set('Authorization', `Bearer ${user.token}`);
+      for (const [name, value] of Object.entries(headers)) req.set(name, value);
+      return req;
+    };
+    const subtask = (parentTaskId: string, status: string, deleted = false) =>
+      prisma.task.create({
+        data: {
+          orgId,
+          projectId,
+          listId,
+          parentTaskId,
+          taskTypeId: featureType,
+          statusId: statusId[status],
+          title: 'Subtask',
+          priority: 'NORMAL',
+          createdBy: users.peer.id,
+          deletedAt: deleted ? new Date() : null,
+        },
+      });
+
+    it.each([
+      ['project admin', () => users.projectAdmin],
+      ['manager', () => users.manager],
+      ['admin', () => users.admin],
+    ])('lets a %s delete: 204, hidden, history and audit kept', async (_n, who) => {
+      const id = await makeTask();
+
+      await del(who(), id).expect(204);
+
+      const row = await taskRow(id);
+      expect(row.deletedAt).not.toBeNull();
+      expect(row.version).toBe(2);
+      const events = await prisma.activityEvent.findMany({ where: { entityId: id } });
+      expect(events.map((e) => e.eventType)).toEqual(['task.deleted']);
+      expect(events[0].actorId).toBe(who().id);
+      const audit = await prisma.auditEvent.findMany({
+        where: {
+          affectedEntity: 'tasks',
+          affectedRecordId: id,
+          actionType: 'TASK_DELETED',
+        },
+      });
+      expect(audit).toHaveLength(1);
+      await request(app.getHttpServer())
+        .get(`/api/v1/tasks/${id}`)
+        .set('Authorization', `Bearer ${users.admin.token}`)
+        .expect(404);
+      await del(users.admin, id, { 'If-Match': '2' }).expect(404);
+    });
+
+    it.each([
+      ['member, even their own assigned task', () => users.member],
+      ['project viewer', () => users.projectViewer],
+      ['org viewer', () => users.orgViewer],
+      ['outsider', () => users.outsider],
+      ['member of another project', () => users.elsewhere],
+    ])('refuses a %s with 403 and changes nothing', async (_n, who) => {
+      const id = await makeTask();
+
+      await del(who(), id).expect(403);
+
+      expect((await taskRow(id)).deletedAt).toBeNull();
+    });
+
+    it('answers 428 without If-Match, 409 for a stale one, 401, 404 and 400', async () => {
+      const id = await makeTask();
+      await del(users.admin, id, {}).expect(428);
+      const stale = await del(users.admin, id, { 'If-Match': '7' }).expect(409);
+      expect(stale.body.error).toBe('version_conflict');
+      await del(null, id).expect(401);
+      await del(users.admin, randomUUID()).expect(404);
+      await del(users.admin, 'nope').expect(400);
+      expect((await taskRow(id)).deletedAt).toBeNull();
+    });
+
+    it.each(['Not Started', 'In Progress', 'In Review', 'QA', 'Awaiting Approval'])(
+      'answers 409 open_subtasks while a subtask is %s, and changes nothing',
+      async (status) => {
+        const id = await makeTask();
+        await subtask(id, status);
+
+        const res = await del(users.admin, id).expect(409);
+
+        expect(res.body.error).toBe('open_subtasks');
+        expect(await taskRow(id)).toMatchObject({ deletedAt: null, version: 1 });
+        expect(await prisma.activityEvent.count({ where: { entityId: id } })).toBe(0);
+      },
+    );
+
+    it('allows the delete once every subtask is done, cancelled or deleted', async () => {
+      const id = await makeTask();
+      await subtask(id, 'Done');
+      await subtask(id, 'Cancelled');
+      await subtask(id, 'In Progress', true);
+
+      await del(users.admin, id).expect(204);
+    });
+  });
 });

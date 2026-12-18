@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { ApprovalsService } from './approvals.service';
 import { encodeCursor } from './cursor';
+import { defaultGate } from './gates.service';
 
 const now = new Date('2026-12-18T08:00:00Z');
 const DUE = '2027-12-01T10:00:00.000Z';
@@ -91,13 +92,15 @@ function setup() {
   };
   const audit = { write: jest.fn() };
   const notifications = { publish: jest.fn() };
+  const gates = { gateFor: jest.fn().mockResolvedValue(defaultGate('feature')) };
   const service = new ApprovalsService(
     prisma as never,
     access as never,
     audit,
     notifications,
+    gates as never,
   );
-  return { service, prisma, tx, access, audit, notifications };
+  return { service, prisma, tx, access, audit, notifications, gates };
 }
 
 describe('ApprovalsService.create', () => {
@@ -217,8 +220,64 @@ describe('ApprovalsService.create', () => {
       prisma.userRole.findFirst.mockResolvedValue(null);
 
       await expect(service.create(asUser('requester-1'), 'task-1', dto)).rejects.toThrow(
-        /manager role/,
+        /MANAGER role/,
       );
+    });
+
+    it("accepts only the approver named in the project's gate rule (422 for another)", async () => {
+      const { service, gates, prisma } = setup();
+      gates.gateFor.mockResolvedValue({
+        ...defaultGate('feature'),
+        approverUserId: 'named-1',
+      });
+
+      await expect(service.create(asUser('requester-1'), 'task-1', dto)).rejects.toThrow(
+        UnprocessableEntityException,
+      );
+      await expect(
+        service.create(asUser('requester-1'), 'task-1', {
+          ...dto,
+          approverId: 'named-1',
+        }),
+      ).resolves.toBeDefined();
+      // The named approver needs no particular role.
+      expect(prisma.userRole.findFirst).not.toHaveBeenCalled();
+    });
+
+    it("asks for the gate rule's approver role instead of MANAGER", async () => {
+      const { service, gates, prisma } = setup();
+      gates.gateFor.mockResolvedValue({
+        ...defaultGate('feature'),
+        approverRole: 'DIRECTOR',
+      });
+
+      await service.create(asUser('requester-1'), 'task-1', dto);
+      expect(prisma.userRole.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 'manager-1', role: { name: 'DIRECTOR', deletedAt: null } },
+        }),
+      );
+
+      prisma.userRole.findFirst.mockResolvedValue(null);
+      await expect(service.create(asUser('requester-1'), 'task-1', dto)).rejects.toThrow(
+        /DIRECTOR role/,
+      );
+    });
+
+    it('still refuses the requester, assignee and reviewer even when the rule names them', async () => {
+      const { service, gates } = setup();
+      gates.gateFor.mockResolvedValue({
+        ...defaultGate('feature'),
+        approverUserId: 'requester-1',
+      });
+
+      await expect(
+        service.create(asUser('requester-1'), 'task-1', {
+          ...dto,
+          approverId: 'requester-1',
+        }),
+      ).rejects.toThrow(UnprocessableEntityException);
+      expect(gates.gateFor).not.toHaveBeenCalled();
     });
 
     it.each([DUE.replace('2027', '2020'), 'garbage'])(

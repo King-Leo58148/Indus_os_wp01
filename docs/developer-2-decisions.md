@@ -351,3 +351,76 @@ Temporary defaults, to be confirmed:
 - Table `approval_decisions` (document 02 name). Responses gain `decisions[]` (id, decidedBy, decision, comment, decidedAt), oldest first, on every read (G13).
 - Activity events `task.approval_decided` (metadata: approvalId, decision, override, comment) plus `task.cancelled` or `task.status_changed` when the task moves. Audit `APPROVAL_DECIDED` or `APPROVAL_DECIDED_OVERRIDE`. The requester gets a PROJECT_UPDATE notice (not when they are the actor).
 - The QA gate before approval stays skipped (known gap).
+
+## PR 7.3: the Done gate (18 Dec 2026)
+
+Built in the smallest form the documents allow. NOT built, because Q19 (which task types need review, QA or approval) has no recorded default: the `gate_rules` table and any per-type gate. No migration in this PR. Q4, Q17 and Q22 are covered by the answers already recorded (one approver per sub-team; the manager approves last).
+
+Temporary defaults:
+- Moving a task to a Done status through `/transitions` is allowed only when the task is in the approval status (Awaiting Approval) AND its latest approval request (newest `created_at`, then id) is APPROVED. This applies to every task type, as it did before (N6: a task with no type is gated too). From any other status the answer stays 409 `approval_required`.
+- The approval is checked again inside the write, after the version-guarded update has locked the task row. A new request locks the same row, so the latest request cannot change between the check and the write. If the check fails, the whole move is rolled back (no history, no audit).
+- Q22: only the latest request counts, so an older approval never satisfies a later pending, rejected, cancelled or changes-requested request. After changes are requested the task leaves Awaiting Approval, so a new review and a new request are needed (G-C); an earlier approval cannot carry over.
+- Completing a task now stamps `completed_at` (reopen already cleared it).
+- Entering Awaiting Approval still happens only through a passed review (PR 7.1), not through `/transitions` (W2 is met by the hand-off). Gate skip (7.4) is not mine now.
+- Not in the API file: the Done gate rule above.
+
+## Confirmed by the technical lead (18 Dec 2026)
+
+These replace the earlier gaps and temporary defaults where they overlap.
+
+- Statuses: Not Started, In Progress, In Review, QA, Awaiting Approval, Done, Cancelled (Q17: "Awaiting Approval" is the name). Task types: Feature, Bug, Task, Release (Q19). QA is required by default for Feature, Bug and Release, not Task, and is configurable per project in `gate_rules`. Valid transitions are enforced.
+- Approvers follow a configurable approval-authority matrix. For now `gate_rules` (`approver_user_id` or `approver_role`, per project and task type). A sub-team is an organisational team, not a project (answers G-A); resolving approvers by team waits for the organisation work.
+- Escalation: a configurable chain, each escalation recorded. Still deferred (needs a scheduler and reporting lines); notification only.
+- Scope: the core flow only, plus assignments with history. No organisation, HR or full projects modules.
+- QA gate (6.3): a missing or undefined QA result is never a pass. The gate accepts a passed QA review record, which Developer 3's event will create later. The event schema is not final. OPEN: the lead's minimum fields for that event were not included in the message; to be supplied.
+- Gate skip (7.4): needs `workflow.gate.skip`, a mandatory reason, an immutable activity event and notifications. Never through a direct status change.
+- Delete: soft delete only; blocked while a task has open subtasks (answers N11 in part; subtask depth stays open).
+- Division names must be configurable, never hardcoded.
+
+## PR 6.3: gate rules and the QA gate (18 Dec 2026)
+
+- Migration `20261218140000_add_gate_rules`: table `gate_rules` as document 02 (project, task type, `requires_qa`, `requires_review`, `requires_approval`, `approver_user_id`, `approver_role`, unique per project and type), plus `created_at`/`updated_at`. Deviations: RESTRICT foreign keys instead of CASCADE on the project (as in the other task tables); no foreign key from `approver_user_id` to users (as elsewhere in the task tables).
+- `GET /projects/{id}/gate-rules` (`gate_rule.read`, everyone in the project) returns the effective rule for every task type of the organisation, with `configured: false` for defaults. `PUT /projects/{id}/gate-rules` (`gate_rule.manage`: admin and manager, not project admins, matrix OQ-1) replaces every rule of the project in one transaction; audited `GATE_RULES_REPLACED`, activity `project.gate_rules_replaced`. Validation: one rule per type, the type must belong to the organisation, not both approver fields, a named approver must be a project member and not a viewer, an approver role must exist (all 400).
+- Defaults for a project and type with no rule (temporary where the lead did not decide): QA for Feature, Bug and Release (confirmed); review and approval for every type (temporary; keeps the earlier behaviour). A task with no type, or an unknown type, needs every gate (N6). The QA defaults are matched on the type code (`feature`, `bug`, `release`) in one list in `gates.service.ts`; projects change them with a gate rule.
+- What counts as passed: the latest non-cancelled review of the kind (QA, or any other type for the review gate), when it is PASSED or PASSED_WITH_NOTES. Missing, pending, failed or cancelled is never a pass, and a newer failed review outweighs an older pass (Q22 default).
+- Where the gates apply, inside the transaction that moves the task: (1) the hand-off into Awaiting Approval (PRD FR-6.4) needs QA and review when required, refused with 409 `qa_required` or `review_required`; (2) Done needs the approval (when required: only from Awaiting Approval with the latest request APPROVED, else 409 `approval_required`), QA and review (when required). With `requires_approval` false, Done is allowed from In Review or QA (the transition table) once the other gates pass.
+- The hand-off now also works from the QA status (completing a QA review), so QA-gated tasks can reach Awaiting Approval.
+- The approver: a gate rule's `approver_user_id` must be the approver (422 for anyone else; that person needs no particular role); else the approver must hold the rule's `approver_role`, else MANAGER (G-A default). The requester, assignee and reviewer are still refused first (422), even when the rule names them.
+- The seed adds the Bug and Task types.
+- New permission codes in `project-permissions.ts`: `gate_rule.read` (everyone), `gate_rule.manage` (admin, manager), per matrix section 3.
+
+## PR 7.4: gate skip (18 Dec 2026)
+
+Built to the lead's requirements (`workflow.gate.skip`, mandatory reason, immutable activity event, notifications, never a direct status change). Temporary defaults for what the documents leave open:
+
+- Route `POST /tasks/{id}/gate-skips` with `{gate, reason}`, answering 201: the route proposed for API gap G2 in `docs/developer-2-plan.md` (document 03 has none). Gates: `QA`, `REVIEW`, `APPROVAL`.
+- Permission `workflow.gate.skip`: admin, manager and project admin (matrix section 3 and line 718; T-17 member 403, T-18 project admin 201 with audit). Viewers, members and non-members get 403.
+- A missing or blank reason is 422 (as for other reasons). The task must be open (409 `task_closed`), and the gate must be required for it by the gate rule or the defaults (409 `gate_not_required`). Skipping approval while a request is pending is refused (409 `approval_pending`): cancel it first.
+- Storage: the skip is only an activity event `task.gate_skipped` (metadata: gate, reason, status at the time). No new table and no migration. It is never changed or deleted (no route; activity events are append-only). The task row is locked while the skip is written, so a transition or approval request on the same task sees it.
+- Effect: the skip never moves the task. The gates treat it as met when it is newer than the latest review of that kind (QA, or any other review for REVIEW), or newer than the latest approval request (APPROVAL). A newer review or approval request brings the gate back. With approval skipped, Done is allowed from In Review or QA (the transition table) once the other gates pass.
+- Audit `GATE_SKIPPED` (with the activity event id). Notices (PROJECT_UPDATE) to the assignee, reviewer and creator, never the actor.
+
+## PR 2.3: delete (18 Dec 2026)
+
+`PATCH /tasks/{id}` was already built (earlier PR 2.3 work). This adds `DELETE /tasks/{id}`, per document 03 and the API file:
+- Soft delete only (sets `deleted_at`, bumps `version`); answers 204. Needs `task.delete` (admin, manager, project admin; matrix section 3). Members get 403, even for their own assigned task.
+- `If-Match` is required: 428 when missing, 409 `version_conflict` when stale (as for PATCH).
+- Refused with 409 `open_subtasks` while the task has a subtask that is not deleted and not in a done or closed status (the lead, 18 Dec 2026). The check runs after the version-checked write has locked the task row, in the same transaction. PR 4.1 must lock the parent row when it creates a subtask, so the two cannot race.
+- Activity `task.deleted` and audit `TASK_DELETED`. A deleted task answers 404 everywhere, its reviews and approvals included. Reviews and approval requests are kept (append-only), not cancelled.
+- OPEN (for the lead): `PATCH` lets anyone with `task.update` change `taskTypeId`, which changes which gates apply (for example Feature to Task drops the QA gate). Not changed here; options are to restrict type changes to leads or to refuse them once the task has left Not Started.
+
+## Assignments with history (18 Dec 2026): SKIPPED, needs the lead
+
+Not built. No document defines "assignments with history". Today the assignee is changed with `PATCH /tasks/{id}` (`assigneeId`, needs `task.assign`), and every change is written as a `task.updated` activity event with the old and new assignee. Reading that history is task history (4.3, Developer 1's), which is not built yet. Question for the lead: is this (a) a read endpoint for assignment changes (for example `GET /tasks/{id}/assignments` from the activity events), (b) a separate assignment record (who assigned whom, when, and when it ended; needs a table and a migration), or (c) multiple assignees per task?
+
+## Minimum project endpoints (18 Dec 2026)
+
+The lead asked for the minimum to create a project, add and list members, and create a list (document 03 paths; no bodies are defined there or in the API file). Temporary defaults:
+- `POST /projects` `{name, key, description?}` → 201. Needs `project.create` from an organisation role (admin, manager; `ProjectAccessService.canInOrganisation`, project roles do not count, organisation viewers never). `key`: 2 to 10 capital letters or digits starting with a letter, unique in the organisation (409 `project_key_taken`). The creator is added as the project's ADMIN member, or a manager could not use the project they made.
+- The organisation of a new project: users have no organisation yet, so it follows Developer 1's single-organisation convention (documents and webhooks services): the oldest organisation. To revisit with the organisation work.
+- `GET /projects/{id}/members` (`project.member.read`) → `{data: [{userId, role, fullName}]}` ordered by name. No email, to keep personal data out of lists.
+- `POST /projects/{id}/members` `{userId, role?}` → 201 (`project.member.add`: admin, manager, project admin). Role defaults to MEMBER. The user must exist, not be deleted and be ACTIVE (400). 409 `already_member`. The new member is notified (PROJECT_UPDATE), unless they added themselves.
+- `POST /projects/{id}/lists` `{name, position?}` → 201 (`list.create`: members and up). Without a position the list goes after the last one (0 in an empty project).
+- An archived project refuses new members and lists (409 `project_archived`). A deleted project is 404.
+- Activity events `project.created`, `project.member_added`, `project.list_created`; audit `PROJECT_CREATED`, `PROJECT_MEMBER_ADDED`, `LIST_CREATED`.
+- Not built (not asked): project list, read, update, archive and delete; member removal and role change; list read, update, reorder and delete.

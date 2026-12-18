@@ -185,6 +185,9 @@ describe('Tasks: status transitions (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.taskApprovalRequest.deleteMany({ where: { task: { orgId } } });
+    await prisma.review.deleteMany({ where: { task: { orgId } } });
+    await prisma.gateRule.deleteMany({ where: { project: { orgId } } });
     await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
     await prisma.task.deleteMany({ where: { orgId } });
@@ -399,6 +402,132 @@ describe('Tasks: status transitions (e2e)', () => {
         }
       },
     );
+
+    describe('from Awaiting Approval, with an approval request', () => {
+      const approve = (taskId: string, status: string, createdAt = new Date()) =>
+        prisma.taskApprovalRequest.create({
+          data: {
+            taskId,
+            requestedBy: randomUUID(),
+            approverId: randomUUID(),
+            status: status as never,
+            createdAt,
+          },
+        });
+
+      const review = (
+        taskId: string,
+        reviewType: 'QA' | 'TECHNICAL',
+        status = 'PASSED',
+      ) =>
+        prisma.review.create({
+          data: {
+            taskId,
+            reviewType,
+            reviewerId: randomUUID(),
+            status: status as never,
+            createdBy: randomUUID(),
+          },
+        });
+      const passGates = async (taskId: string) => {
+        await review(taskId, 'TECHNICAL');
+        await review(taskId, 'QA');
+      };
+
+      it('completes the task when the latest request is approved, for any task type', async () => {
+        for (const taskTypeId of [featureType, releaseType]) {
+          const id = await makeTask('Awaiting Approval', { taskTypeId });
+          await passGates(id);
+          await approve(id, 'APPROVED');
+
+          const res = await post(users.admin, id, to('Done')).expect(200);
+
+          expect(res.body).toMatchObject({ status: { name: 'Done' }, version: 2 });
+          expect(await taskRow(id)).toMatchObject({
+            statusId: statusId['Done'],
+            version: 2,
+          });
+          expect((await taskRow(id)).completedAt).not.toBeNull();
+          expect(await eventsOf(id)).toHaveLength(1);
+        }
+      });
+
+      it.each(['PENDING', 'REJECTED', 'CHANGES_REQUESTED', 'CANCELLED'])(
+        'is refused with 409 when the latest request is %s, even after an older approval',
+        async (latest) => {
+          const id = await makeTask('Awaiting Approval');
+          await approve(id, 'APPROVED', new Date(Date.now() - 60_000));
+          await approve(id, latest);
+
+          const res = await post(users.admin, id, to('Done')).expect(409);
+
+          expect(res.body.error).toBe('approval_required');
+          expect(await taskRow(id)).toMatchObject({
+            statusId: statusId['Awaiting Approval'],
+            version: 1,
+            completedAt: null,
+          });
+          expect(await eventsOf(id)).toHaveLength(0);
+        },
+      );
+
+      it('does not count an approval of another task, or an approval while still In Review', async () => {
+        const other = await makeTask('Awaiting Approval');
+        await approve(other, 'APPROVED');
+        const id = await makeTask('Awaiting Approval');
+        await post(users.admin, id, to('Done')).expect(409);
+
+        const inReview = await makeTask('In Review');
+        await approve(inReview, 'APPROVED');
+        await post(users.admin, inReview, to('Done')).expect(409);
+        expect((await taskRow(inReview)).statusId).toBe(statusId['In Review']);
+      });
+
+      it.each([
+        ['no QA review', null, 'qa_required'],
+        ['a failed QA review', 'FAILED', 'qa_required'],
+      ])('is refused with %s even when approved (T-11)', async (_n, qa, code) => {
+        const id = await makeTask('Awaiting Approval');
+        await review(id, 'TECHNICAL');
+        if (qa) await review(id, 'QA', qa);
+        await approve(id, 'APPROVED');
+
+        const res = await post(users.admin, id, to('Done')).expect(409);
+
+        expect(res.body.error).toBe(code);
+        expect(await taskRow(id)).toMatchObject({ version: 1, completedAt: null });
+        expect(await eventsOf(id)).toHaveLength(0);
+      });
+
+      it("completes from In Review when the project's gate rule needs no approval", async () => {
+        const [project, list] = await createProject();
+        await prisma.gateRule.create({
+          data: {
+            projectId: project,
+            taskTypeId: featureType,
+            requiresQa: false,
+            requiresReview: true,
+            requiresApproval: false,
+          },
+        });
+        const id = await makeTask('In Review', { project, list });
+        await post(users.admin, id, to('Done')).expect(409); // no passed review yet
+        await review(id, 'TECHNICAL');
+
+        await post(users.admin, id, to('Done')).expect(200);
+
+        expect((await taskRow(id)).statusId).toBe(statusId['Done']);
+      });
+
+      it('still needs the permission to change status (a viewer is refused)', async () => {
+        const id = await makeTask('Awaiting Approval');
+        await approve(id, 'APPROVED');
+
+        await post(users.projectViewer, id, to('Done')).expect(403);
+
+        expect((await taskRow(id)).statusId).toBe(statusId['Awaiting Approval']);
+      });
+    });
 
     it('is refused for a task with no type, too', async () => {
       const id = await makeTask('In Review');

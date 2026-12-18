@@ -15,6 +15,7 @@ import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ALL_PERMISSIONS, ProjectPermission } from '../projects/project-permissions';
+import { GatesService } from './gates.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { ReasonDto, TaskResponseDto, TransitionTaskDto } from './dto/tasks.dto';
 import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
@@ -75,6 +76,7 @@ export class TaskTransitionsService {
     private readonly auditWriter: IAuditWriter,
     @Inject(CONTRACTS_TOKENS.EVENT_BUS)
     private readonly eventBus: IEventBus,
+    private readonly gates: GatesService,
   ) {}
 
   /** Moves a task to the status asked for, if a transition rule allows it. */
@@ -192,14 +194,20 @@ export class TaskTransitionsService {
       );
     }
 
-    // No approvals exist yet, so nothing can satisfy this gate. It must keep
-    // refusing until approvals do (PR 7.3), whatever task type this is.
-    if (target.category === StatusCategory.DONE) {
-      throw conflict(
-        'approval_required',
-        'The task needs an approved approval request before it can be completed',
-      );
-    }
+    // Completing a task must pass its gates (PRs 6.3 and 7.3): an approved
+    // latest approval request when approval is required, and passed QA and
+    // review when those are. Checked here to fail fast, and again inside the
+    // write, where the task row is locked.
+    const completing =
+      target.category === StatusCategory.DONE
+        ? {
+            id: task.id,
+            projectId: task.projectId,
+            taskTypeId: task.taskTypeId,
+            status: { isApproval: task.status.isApproval },
+          }
+        : undefined;
+    if (completing) await this.gates.assertCanComplete(this.prisma, completing);
 
     let updated: TaskResponseDto;
     try {
@@ -211,6 +219,7 @@ export class TaskTransitionsService {
         version,
         from: task.status,
         to: target,
+        completing,
         ruleId: rule.id,
         reason,
         idempotency: idempotencyKey ? { key: idempotencyKey, requestHash } : undefined,
@@ -278,12 +287,24 @@ export class TaskTransitionsService {
     version: number;
     from: { id: string; name: string };
     to: { id: string; name: string };
+    completing?: Parameters<GatesService['assertCanComplete']>[1];
     ruleId: string;
     reason?: string;
     idempotency?: { key: string; requestHash: string };
   }): Promise<TaskResponseDto> {
-    const { kind, user, taskId, orgId, version, from, to, ruleId, reason, idempotency } =
-      input;
+    const {
+      kind,
+      user,
+      taskId,
+      orgId,
+      version,
+      from,
+      to,
+      completing,
+      ruleId,
+      reason,
+      idempotency,
+    } = input;
     const route = ROUTES[kind];
     return this.prisma.$transaction(async (tx) => {
       // The version is checked again in the write itself, so two changes made
@@ -293,6 +314,7 @@ export class TaskTransitionsService {
         data: {
           statusId: to.id,
           version: { increment: 1 },
+          ...(completing && { completedAt: new Date() }),
           ...(kind === TransitionKind.CANCEL && {
             cancelledAt: new Date(),
             cancelReason: reason,
@@ -307,6 +329,12 @@ export class TaskTransitionsService {
       });
       if (changed.count !== 1) {
         throw staleVersion();
+      }
+      if (completing) {
+        // The write above holds the task row, and a new approval request locks
+        // it too, so the gates cannot change under this check. A failure rolls
+        // the whole move back.
+        await this.gates.assertCanComplete(tx, completing);
       }
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },

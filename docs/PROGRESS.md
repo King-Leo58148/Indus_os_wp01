@@ -54,3 +54,65 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Route: `POST /approvals/{id}/decisions` (200). Reads gain `decisions[]`. Defaults: decisions file, "PR 7.2".
 - Checks (throwaway Postgres `localhost:55432`, database `indus_t72b`): migrations from empty, schema diff 0; lint, format, typecheck, build clean; unit 477; e2e 573 (13 suites, 20 new), after merging main (PR #27); at-main database also diff 0. Existing approvals suite teardown now deletes decisions first.
 - Skipped: nothing. Untested: a database-level immutability trigger (not built).
+
+## PR 7.3: the Done gate (18 Dec 2026)
+
+- Branch `feature/tasks-7.3-done-gate`, from `feature/tasks-remaining` at `b2e1d1c`. Target: `feature/tasks-remaining`. No migration.
+- `POST /tasks/{id}/transitions` into a Done status: allowed only from Awaiting Approval with the latest approval request APPROVED (checked inside the transaction), else 409 `approval_required`; stamps `completed_at`.
+- NOT built: `gate_rules` and any per-type gate, because Q19 has no recorded default. Skipped and recorded for the lead.
+- Checks (throwaway Postgres `localhost:55432`, database `indus_p73`, after merging main): lint, format, typecheck, build clean; unit 521; e2e 580 (13 suites; 7 new transition cases).
+- Defaults: decisions file, "PR 7.3".
+
+## PR 7.3 merged; snapshot 2 (18 Dec 2026)
+
+- PR #32 (7.3) merged into `feature/tasks-remaining` at `6f8642b`, CI green. Main had already been merged in (`f3cf07a`, no diff against main in the shared files).
+- `snapshot/tasks-for-main-2` pushed from `6f8642b`; draft PR #33 to `main` opened (not merged). Checks on it: migrations from empty and at main with schema diff 0; lint, format, typecheck, build clean; unit 521; e2e 580; CI green.
+
+## PR 6.3: gate rules and the QA gate (18 Dec 2026)
+
+- Branch `feature/tasks-6.3-gate-rules`, from `feature/tasks-remaining` at `6f8642b`. Target: `feature/tasks-remaining`. Briefly stopped for disk space (336 MB free); resumed after the user freed space.
+- Migration `20261218140000_add_gate_rules` (additive; RESTRICT foreign keys; timestamptz):
+  ```sql
+  CREATE TABLE "gate_rules" ("id" UUID NOT NULL, "project_id" UUID NOT NULL, "task_type_id" UUID NOT NULL, "requires_qa" BOOLEAN NOT NULL DEFAULT false, "requires_review" BOOLEAN NOT NULL DEFAULT false, "requires_approval" BOOLEAN NOT NULL DEFAULT false, "approver_user_id" UUID, "approver_role" TEXT, "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updated_at" TIMESTAMPTZ(6) NOT NULL, CONSTRAINT "gate_rules_pkey" PRIMARY KEY ("id"));
+  CREATE UNIQUE INDEX "gate_rules_project_id_task_type_id_key" ON "gate_rules"("project_id", "task_type_id");
+  ALTER TABLE "gate_rules" ADD CONSTRAINT "gate_rules_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  ALTER TABLE "gate_rules" ADD CONSTRAINT "gate_rules_task_type_id_fkey" FOREIGN KEY ("task_type_id") REFERENCES "task_types"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  ```
+  Rollback: `DROP TABLE "gate_rules";` and delete its `_prisma_migrations` row.
+- Routes: `GET`/`PUT /projects/{id}/gate-rules`. Gates on the hand-off and on Done; approver from the gate rule. Defaults and rules: decisions file, "PR 6.3"; the lead's confirmed decisions are recorded there too.
+- Existing e2e tests updated, not weakened: hand-off and Done tests on Feature tasks now add the passed QA and technical reviews the gates require; the seed test expects four types; one message now names the role (`MANAGER role`).
+- Checks (throwaway Postgres `localhost:55432`, databases `indus_g1` empty and `indus_g1m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 564; e2e 612 (14 suites; new suite `tasks-gate-rules`). Mutation: removing the QA check fails 3 unit tests.
+- Open: the minimum fields of Developer 3's QA event (not in the lead's message).
+
+## PR 7.4: gate skip (18 Dec 2026)
+
+- PR #34 (6.3) merged into `feature/tasks-remaining` at `bb9f24b`, CI green.
+- Branch `feature/tasks-7.4-gate-skip`, from `bb9f24b`. Target: `feature/tasks-remaining`. No migration (the skip is an activity event).
+- Route `POST /tasks/{id}/gate-skips` (201). Permission `workflow.gate.skip` (admin, manager, project admin) added to `project-permissions.ts`. The gates honour a skip newer than the latest review or approval request of the kind.
+- Defaults: decisions file, "PR 7.4".
+- Checks (throwaway Postgres `localhost:55432`, databases `indus_k2` empty and `indus_k2m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 581; e2e 635 (15 suites; new suite `tasks-gate-skips`, 23 tests). Mutation: ignoring review-gate skips fails the gates unit tests.
+
+## PR 2.3: delete (18 Dec 2026)
+
+- PR #35 (7.4) merged into `feature/tasks-remaining` at `a2b7967`, CI green. 6.4 (change reviewer) was already merged as #19; nothing in the lead's decisions changes it.
+- Branch `feature/tasks-2.3-delete`, from `a2b7967`. No migration. `DELETE /tasks/{id}` (204, soft, `task.delete`, `If-Match`, 409 `open_subtasks`).
+- Open for the lead: type changes through PATCH change the gates (decisions file, "PR 2.3: delete").
+- Checks (throwaway Postgres `localhost:55432`, database `indus_d2`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 587; e2e 650 (15 suites; 15 new delete cases in `tasks-update`).
+
+## Assignments with history: skipped (18 Dec 2026)
+
+- Not defined in any document; question recorded for the lead in the decisions file.
+
+## Minimum project endpoints (18 Dec 2026)
+
+- PR #36 (2.3 delete) merged into `feature/tasks-remaining` at `d93c359`, CI green.
+- Branch `feature/projects-minimum-endpoints`, from `d93c359`. No migration. `POST /projects`, `GET`/`POST /projects/{id}/members`, `POST /projects/{id}/lists` in `src/projects`; `ProjectAccessService.canInOrganisation`. Defaults: decisions file, "Minimum project endpoints".
+- Checks (throwaway Postgres `localhost:55432`, database `indus_p2`): schema diff 0; lint, format, typecheck, build clean; unit 607; e2e 670 (16 suites; new suite `projects`, 20 tests).
+- PR #37 merged into `feature/tasks-remaining` at `8c65252`, CI green.
+
+## End of run 2 (18 Dec 2026)
+
+- Merged into `feature/tasks-remaining` this run: #32 (7.3), #34 (6.3 gate rules and QA gate), #35 (7.4 gate skip), #36 (2.3 delete), #37 (minimum project endpoints). 6.4 was already in (#19).
+- Skipped: assignments with history (undefined; question for the lead); 4.1 subtasks (Developer 1's notification call-site PR is not in `main`: #27 added categories and routing only, and no task code publishes TASK_ASSIGNED yet).
+- Open for the lead: minimum fields of Developer 3's QA event; type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
+- Next: snapshot `snapshot/tasks-for-main-3` and a draft PR to `main` (not merged). It supersedes draft PR #33.
