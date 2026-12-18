@@ -65,8 +65,14 @@ function setup() {
   };
   const access = { assertCan: jest.fn(), isLead: jest.fn().mockResolvedValue(false) };
   const audit = { write: jest.fn() };
-  const service = new TaskTransitionsService(prisma as never, access as never, audit);
-  return { service, prisma, tx, access, audit };
+  const eventBus = { emit: jest.fn() };
+  const service = new TaskTransitionsService(
+    prisma as never,
+    access as never,
+    audit,
+    eventBus as never,
+  );
+  return { service, prisma, tx, access, audit, eventBus };
 }
 
 const user = { userId: 'user-1', roles: ['EMPLOYEE'], sessionId: 's-1' } as never;
@@ -113,7 +119,7 @@ describe('parseIfMatch', () => {
 
 describe('TaskTransitionsService.transition', () => {
   it('moves the task, writes its activity, then the audit entry', async () => {
-    const { service, tx, audit } = setup();
+    const { service, tx, audit, eventBus } = setup();
 
     const result = await service.transition(user, 'task-1', dto, {
       ...opts,
@@ -147,6 +153,7 @@ describe('TaskTransitionsService.transition', () => {
         result: 'SUCCESS',
       }),
     );
+    expect(eventBus.emit).not.toHaveBeenCalled();
   });
 
   it('checks the permission in the task’s project before anything else is read', async () => {
@@ -442,7 +449,7 @@ describe('TaskTransitionsService cancel and reopen', () => {
   }
 
   it('cancels: new status from the rule, the time and reason kept, activity and audit written', async () => {
-    const { service, prisma, tx, access, audit } = setupCancel();
+    const { service, prisma, tx, access, audit, eventBus } = setupCancel();
 
     const result = await service.cancel(creator, 'task-1', reason, {
       ...opts,
@@ -472,14 +479,29 @@ describe('TaskTransitionsService cancel and reopen', () => {
         newValue: expect.objectContaining({ reason: 'No longer needed' }),
       }),
     );
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'task.cancelled',
+        recordId: 'task-1',
+        actorId: 'creator-1',
+        orgId: 'org-1',
+      }),
+    );
   });
 
   it('reopens: clears the finish and cancel marks and counts the reopening', async () => {
-    const { service, access, tx, audit } = setupReopen();
+    const { service, access, tx, audit, eventBus } = setupReopen();
 
     await service.reopen(creator, 'task-1', reason, opts);
 
     expect(access.assertCan).toHaveBeenCalledWith(creator, 'project-1', 'task.reopen');
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'task.reopened',
+        recordId: 'task-1',
+        orgId: 'org-1',
+      }),
+    );
     expect(tx.task.updateMany.mock.calls[0][0].data).toEqual({
       statusId: inProgress.id,
       version: { increment: 1 },

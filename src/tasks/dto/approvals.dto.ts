@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { TaskApprovalStatus } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { TaskApprovalOutcome, TaskApprovalStatus } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
@@ -9,8 +9,12 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateApprovalDto {
   @ApiProperty({
@@ -58,6 +62,31 @@ export class ListApprovalsQueryDto extends ListTaskApprovalsQueryDto {
   status?: TaskApprovalStatus;
 }
 
+export class ApprovalDecisionDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ format: 'uuid' }) decidedBy: string;
+  @ApiProperty({ enum: TaskApprovalOutcome }) decision: TaskApprovalOutcome;
+  @ApiProperty({ type: String, nullable: true }) comment: string | null;
+  @ApiProperty({ format: 'date-time' }) decidedAt: string;
+}
+
+export class DecideApprovalDto {
+  @ApiProperty({ enum: TaskApprovalOutcome })
+  @IsEnum(TaskApprovalOutcome)
+  decision: TaskApprovalOutcome;
+
+  @ApiPropertyOptional({
+    maxLength: 5000,
+    description:
+      'Required for REJECTED and CHANGES_REQUESTED: a missing or blank comment is refused with 422.',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(5000)
+  comment?: string;
+}
+
 export class ApprovalResponseDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ format: 'uuid' }) taskId: string;
@@ -73,6 +102,11 @@ export class ApprovalResponseDto {
   overdue: boolean;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   @ApiProperty({ format: 'date-time' }) updatedAt: string;
+  @ApiProperty({
+    type: [ApprovalDecisionDto],
+    description: 'Oldest first. Decisions are never changed or deleted.',
+  })
+  decisions: ApprovalDecisionDto[];
 }
 
 export class ApprovalPageDto {

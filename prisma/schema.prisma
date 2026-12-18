@@ -55,6 +55,8 @@ enum NotificationCategory {
   QA_RESULT
   ANNOUNCEMENT
   SYSTEM_ALERT
+  TASK_REOPENED
+  TASK_CANCELLED
 }
 
 model User {
@@ -790,9 +792,33 @@ model TaskApprovalRequest {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  task Task @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  task      Task                   @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  decisions TaskApprovalDecision[]
 
   @@index([taskId, createdAt])
   @@index([approverId, status])
   @@map("approval_requests")
+}
+
+// Decisions on approval requests (PR 7.2). Append-only (Matrix O-7, T-22): no
+// route changes or deletes a row, and the foreign key restricts. The enum is not
+// the existing ApprovalDecision, which has no "changes requested".
+enum TaskApprovalOutcome {
+  APPROVED          @map("approved")
+  REJECTED          @map("rejected")
+  CHANGES_REQUESTED @map("changes_requested")
+}
+
+model TaskApprovalDecision {
+  id         String              @id @default(uuid()) @db.Uuid
+  approvalId String              @map("approval_id") @db.Uuid
+  decidedBy  String              @map("decided_by") @db.Uuid
+  decision   TaskApprovalOutcome
+  comment    String?
+  decidedAt  DateTime            @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  approval TaskApprovalRequest @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+
+  @@index([approvalId, decidedAt])
+  @@map("approval_decisions")
 }

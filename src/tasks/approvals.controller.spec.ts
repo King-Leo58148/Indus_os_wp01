@@ -10,7 +10,8 @@ describe('ApprovalsController', () => {
     findOne: jest.fn(),
     cancel: jest.fn(),
   };
-  const controller = new ApprovalsController(approvals as never);
+  const decisions = { decide: jest.fn() };
+  const controller = new ApprovalsController(approvals as never, decisions as never);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -35,5 +36,15 @@ describe('ApprovalsController', () => {
     expect(approvals.list).toHaveBeenCalledWith(user, { status: 'PENDING' });
     expect(approvals.findOne).toHaveBeenCalledWith(user, 'a1');
     expect(approvals.cancel).toHaveBeenCalledWith(user, 'a1', { sourceIp: '127.0.0.1' });
+  });
+
+  it('decide passes the user, approval, body and address on', async () => {
+    const dto = { decision: 'APPROVED' } as never;
+
+    await controller.decide(req, 'a1', dto);
+
+    expect(decisions.decide).toHaveBeenCalledWith(user, 'a1', dto, {
+      sourceIp: '127.0.0.1',
+    });
   });
 });

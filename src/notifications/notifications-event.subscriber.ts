@@ -39,6 +39,16 @@ export const EVENT_NOTIFICATION_MAP: Record<
     title: 'Task completed',
     message: `Task ${e.recordId} was completed.`,
   }),
+  'task.reopened': (e) => ({
+    category: NotificationCategory.TASK_REOPENED,
+    title: 'Task reopened',
+    message: `Task ${e.recordId} was reopened.`,
+  }),
+  'task.cancelled': (e) => ({
+    category: NotificationCategory.TASK_CANCELLED,
+    title: 'Task cancelled',
+    message: `Task ${e.recordId} was cancelled.`,
+  }),
   'document.approved': (e) => ({
     category: NotificationCategory.PROJECT_UPDATE,
     title: 'Document approved',

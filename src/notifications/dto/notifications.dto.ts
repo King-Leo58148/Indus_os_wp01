@@ -31,4 +31,14 @@ export class NotificationPreferencesDto {
   @IsArray()
   @IsEnum(NotificationCategory, { each: true })
   mutedCategories: NotificationCategory[];
+
+  @ApiPropertyOptional({
+    enum: NotificationCategory,
+    isArray: true,
+    description: 'Categories still shown in-app but not emailed.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(NotificationCategory, { each: true })
+  emailOptOutCategories?: NotificationCategory[];
 }

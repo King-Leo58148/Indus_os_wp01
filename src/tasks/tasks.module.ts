@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ProjectsModule } from '../projects/projects.module';
+import { ApprovalDecisionsService } from './approval-decisions.service';
 import { ApprovalsController } from './approvals.controller';
 import { ApprovalsService } from './approvals.service';
 import { ReviewActionsService } from './review-actions.service';
@@ -22,6 +23,7 @@ import { TasksService } from './tasks.service';
     ReviewsService,
     ReviewActionsService,
     ApprovalsService,
+    ApprovalDecisionsService,
   ],
 })
 export class TasksModule {}

@@ -43,6 +43,8 @@ export type DomainEventName =
   | 'task.qa_requested'
   | 'qa.completed'
   | 'task.completed'
+  | 'task.reopened'
+  | 'task.cancelled'
   | 'document.approved'
   | 'github.pull_request.updated';
 

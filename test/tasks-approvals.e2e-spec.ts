@@ -206,6 +206,9 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
 
   // Approvals, reviews and their comments restrict deletes (matrix O-7), so they go first.
   afterAll(async () => {
+    await prisma.taskApprovalDecision.deleteMany({
+      where: { approval: { task: { orgId } } },
+    });
     await prisma.taskApprovalRequest.deleteMany({ where: { task: { orgId } } });
     await prisma.reviewComment.deleteMany({ where: { review: { task: { orgId } } } });
     await prisma.review.deleteMany({ where: { task: { orgId } } });

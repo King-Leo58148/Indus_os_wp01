@@ -338,3 +338,16 @@ All are temporary defaults unless marked approved. None is confirmed by the lead
 - Activity events `task.approval_requested`, `task.approval_cancelled`, and `task.status_changed` (metadata `via`: `review_completed` or `approval_cancelled`); audit `APPROVAL_REQUESTED`, `APPROVAL_CANCELLED`. Notices: the approver (APPROVAL_REQUEST) on request; the approver and requester (PROJECT_UPDATE, never the actor) on cancel.
 - Not in the API file: `overdue`, and the hand-off fields on `/reviews/{id}/complete`.
 - Reading the two PDF addenda (18 Dec 2026): `task_comments` is Developer 1's; domain events need `schemaVersion` and `orgId` (I write activity rows and do not publish task events yet). OPEN, not changed: the PDF calls my review table `task_reviews`, while my merged migration named it `reviews` (document 02). Renaming needs a migration, so it is recorded here for the lead to decide.
+
+## PR 7.2: approval decisions (18 Dec 2026)
+
+Temporary defaults, to be confirmed:
+
+- `POST /approvals/{id}/decisions` answers **200**, not 201 (G1; matrix T-13 and T-15). Body: `decision` (APPROVED, REJECTED, CHANGES_REQUESTED) and `comment` (up to 5000 characters, trimmed). A rejection or a request for changes needs a comment (422).
+- Who may decide (matrix C2, O-8): the named approver with `approval.decide`; an admin as an override, audited as `APPROVAL_DECIDED_OVERRIDE` (T-15); anyone else gets 403 (T-12). The requester can never decide, even as admin or as the named approver (T-14). The `allow_self_approval` org setting (Q7) is not built.
+- Only a pending request can be decided (409 `approval_not_pending`; T-22). The status is checked again in the write, so of two simultaneous decisions one wins and the other gets 409.
+- Effects on the task, only when it is waiting in the approval status (a request made on demand moves nothing), in the same transaction as the decision and checked against the task version: REJECTED cancels the task (Cancelled status, `cancelledAt`, `cancelReason` = "Approval rejected: <comment>"); CHANGES_REQUESTED sends it back to In Progress (else the first plain active status); APPROVED leaves it in Awaiting Approval, because the gate on Done is PR 7.3. If the workflow has no status to move to, the decision is refused with 409 and nothing is written.
+- Decisions are append-only: no update or delete route and a RESTRICT foreign key. KNOWN LIMIT: no database trigger enforces this (it would break test teardown and the CI cleanup). The lead may want one later.
+- Table `approval_decisions` (document 02 name). Responses gain `decisions[]` (id, decidedBy, decision, comment, decidedAt), oldest first, on every read (G13).
+- Activity events `task.approval_decided` (metadata: approvalId, decision, override, comment) plus `task.cancelled` or `task.status_changed` when the task moves. Audit `APPROVAL_DECIDED` or `APPROVAL_DECIDED_OVERRIDE`. The requester gets a PROJECT_UPDATE notice (not when they are the actor).
+- The QA gate before approval stays skipped (known gap).

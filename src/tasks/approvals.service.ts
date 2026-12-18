@@ -30,6 +30,9 @@ import { conflict, staleVersion } from './task-concurrency';
 const CREATE_ENDPOINT = 'POST /tasks/{id}/approvals';
 const MAX_KEY_LENGTH = 100;
 const DEFAULT_LIMIT = 50;
+const DECISIONS_IN_ORDER = {
+  orderBy: [{ decidedAt: 'asc' as const }, { id: 'asc' as const }],
+};
 
 export interface ApprovalOptions {
   idempotencyKey?: string;
@@ -359,7 +362,7 @@ export class ApprovalsService {
   async findOne(user: AuthenticatedUser, id: string): Promise<ApprovalResponseDto> {
     const approval = await this.prisma.taskApprovalRequest.findFirst({
       where: { id, task: { deletedAt: null, project: { deletedAt: null } } },
-      include: { task: { select: { projectId: true } } },
+      include: { task: { select: { projectId: true } }, decisions: DECISIONS_IN_ORDER },
     });
     if (!approval) {
       throw new NotFoundException('Approval not found');
@@ -434,6 +437,7 @@ export class ApprovalsService {
         // row whenever that one has since been filtered out.)
         NOT: after ? { id: after } : undefined,
       },
+      include: { decisions: DECISIONS_IN_ORDER },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(after ? { cursor: { id: after } } : {}),
