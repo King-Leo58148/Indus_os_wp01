@@ -560,15 +560,15 @@ describe('Tasks: assignments with history (e2e)', () => {
       expect(await noticesOf(raced)).toHaveLength(1);
     });
 
-    it('self-assignment still emits the event; the notice to the actor is Developer 1s choice', async () => {
+    it('self-assignment sends no notice (Developer 1s subscriber skips actor = recipient)', async () => {
       // Decision (18 Dec 2026): task.assigned is always emitted, even when the
-      // assignee is the actor. Whether the subscriber then notifies the actor
-      // about their own action is Developer 1's decision; today it does. If
-      // Developer 1 changes that, this expectation changes with it.
+      // assignee is the actor (the unit tests check the emit). Whether the
+      // actor is then notified is Developer 1's decision: since #59 the
+      // subscriber skips a notice whose recipient is the actor.
       const id = await makeTask({ assigneeId: null });
       await assign(users.member, id, { assigneeId: users.member.id, reason }).expect(201);
-      const notices = await noticesOf(id);
-      expect(notices.map((n) => n.recipientUserId)).toEqual([users.member.id]);
+      expect(await rowsOf(id)).toHaveLength(1);
+      expect(await noticesOf(id)).toHaveLength(0);
     });
   });
 

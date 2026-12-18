@@ -1,7 +1,7 @@
 $kind: "http-request"
 name: "Update User Status (Suspend / Activate)"
 order: 3000
-url: "{{baseUrl}}/users/{{userId}}/status"
+url: "{{baseUrl}}/users/{{invitedUserId}}/status"
 method: "PATCH"
 headers:
   Authorization: "Bearer {{accessToken}}"
@@ -9,3 +9,9 @@ headers:
 body:
   type: "json"
   content: "{\n  \"status\": \"SUSPENDED\"\n}"
+scripts:
+  - type: "beforeRequest"
+    code: |-
+      // Never suspend yourself: only run against a user Invite User just created.
+      if (!pm.collectionVariables.get('invitedUserId')) { pm.execution.skipRequest(); }
+    language: "text/javascript"

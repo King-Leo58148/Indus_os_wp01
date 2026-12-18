@@ -7,5 +7,5 @@ headers:
   Authorization: "Bearer {{accessToken}}"
 scripts:
   - type: "afterResponse"
-    code: "const res = pm.response.json();\nif (res.id) { pm.collectionVariables.set('userId', res.id); }"
+    code: "const res = pm.response.json();\nif (res.id) { pm.collectionVariables.set('myUserId', res.id); }"
     language: "text/javascript"

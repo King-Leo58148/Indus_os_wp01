@@ -154,14 +154,71 @@ describe('registerNotificationSubscriptions', () => {
       },
     );
 
-    it('task.cancelled falls back to the actor when they are both assignee and creator', () => {
+    it('task.cancelled resolves to the actor (so no notice) when they are both assignee and creator', () => {
       const mapping = EVENT_NOTIFICATION_MAP['task.cancelled']({
         ...baseEvent,
         eventName: 'task.cancelled',
         actorId: 'solo-1',
         payload: { assigneeId: 'solo-1', createdBy: 'solo-1' },
       });
-      expect(mapping.recipientUserId).toBeUndefined();
+      expect(mapping.recipientUserId).toBe('solo-1');
+    });
+
+    it('approval.requested names the task and due date and links to the approval', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.requested']({
+        ...baseEvent,
+        eventName: 'approval.requested',
+        payload: {
+          approverId: 'approver-1',
+          approvalId: 'approval-1',
+          taskTitle: 'Fix login',
+          dueAt: '2026-12-21T09:00:00.000Z',
+        },
+      });
+      expect(mapping.title).toBe('Approval requested: "Fix login"');
+      expect(mapping.message).toBe(
+        '"Fix login" needs your approval by 2026-12-21 09:00 UTC.',
+      );
+      expect(mapping.referenceEntity).toBe('approval');
+      expect(mapping.referenceId).toBe('approval-1');
+    });
+
+    it.each([
+      ['APPROVED', 'Approved: "Fix login"', 'was approved.'],
+      ['REJECTED', 'Rejected: "Fix login"', 'was rejected.'],
+      [
+        'CHANGES_REQUESTED',
+        'Changes requested: "Fix login"',
+        'was sent back with changes requested.',
+      ],
+    ])('approval.decided %s says the outcome', (decision, title, ending) => {
+      const mapping = EVENT_NOTIFICATION_MAP['approval.decided']({
+        ...baseEvent,
+        eventName: 'approval.decided',
+        payload: {
+          requestedBy: 'requester-1',
+          approvalId: 'approval-1',
+          taskTitle: 'Fix login',
+          decision,
+        },
+      });
+      expect(mapping.title).toBe(title);
+      expect(mapping.message.endsWith(ending)).toBe(true);
+      expect(mapping.referenceId).toBe('approval-1');
+    });
+
+    it('approval texts fall back to the task id when the payload has no title, decision or due date', () => {
+      const requested = EVENT_NOTIFICATION_MAP['approval.requested']({
+        ...baseEvent,
+        eventName: 'approval.requested',
+      });
+      expect(requested.message).toBe('task task-1 needs your approval.');
+      expect(requested.referenceEntity).toBeUndefined();
+      const decided = EVENT_NOTIFICATION_MAP['approval.decided']({
+        ...baseEvent,
+        eventName: 'approval.decided',
+      });
+      expect(decided.title).toBe('Approval decided: task task-1');
     });
 
     it('falls back to undefined (resolved to the actor downstream) when the payload field is missing', () => {

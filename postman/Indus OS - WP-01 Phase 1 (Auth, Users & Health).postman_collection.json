@@ -143,7 +143,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"123456\",\n  \"rememberDevice\": false\n}",
+              "raw": "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"{{totpCode}}\",\n  \"rememberDevice\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -152,6 +152,37 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// RFC 6238 TOTP (SHA-1, 30 s, 6 digits) from the base32 mfaSecret, which",
+                  "// MFA Enroll captures. A fixed code can never pass for an enrolled user.",
+                  "const secret = (pm.collectionVariables.get('mfaSecret') || '').replace(/=+$/, '').toUpperCase();",
+                  "if (!secret) {",
+                  "  throw new Error('Set mfaSecret (run MFA Enroll, or paste the account secret) before Verify MFA');",
+                  "}",
+                  "const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';",
+                  "let bits = '';",
+                  "for (const ch of secret) {",
+                  "  const v = alphabet.indexOf(ch);",
+                  "  if (v < 0) throw new Error('mfaSecret is not base32');",
+                  "  bits += v.toString(2).padStart(5, '0');",
+                  "}",
+                  "let keyHex = '';",
+                  "for (let i = 0; i + 8 <= bits.length; i += 8) {",
+                  "  keyHex += parseInt(bits.slice(i, i + 8), 2).toString(16).padStart(2, '0');",
+                  "}",
+                  "const counter = Math.floor(Date.now() / 1000 / 30);",
+                  "const counterHex = counter.toString(16).padStart(16, '0');",
+                  "const hmac = CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counterHex), CryptoJS.enc.Hex.parse(keyHex)).toString(CryptoJS.enc.Hex);",
+                  "const offset = parseInt(hmac.slice(-1), 16);",
+                  "const binary = parseInt(hmac.substr(offset * 2, 8), 16) & 0x7fffffff;",
+                  "pm.collectionVariables.set('totpCode', String(binary % 1000000).padStart(6, '0'));"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -262,29 +293,6 @@
               }
             }
           }
-        },
-        {
-          "name": "Logout",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/auth/logout",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "auth",
-                "logout"
-              ]
-            }
-          }
         }
       ]
     },
@@ -320,7 +328,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const res = pm.response.json();",
-                  "if (res.id) { pm.collectionVariables.set('userId', res.id); }"
+                  "if (res.id) { pm.collectionVariables.set('myUserId', res.id); }"
                 ]
               }
             }
@@ -354,7 +362,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"jane.doe@indus-os.local\",\n  \"fullName\": \"Jane Doe\",\n  \"roleName\": \"EMPLOYEE\",\n  \"scopeDivision\": \"Engineering\"\n}",
+              "raw": "{\n  \"email\": \"{{inviteEmail}}\",\n  \"fullName\": \"Jane Doe\",\n  \"roleName\": \"EMPLOYEE\",\n  \"scopeDivision\": \"Engineering\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -364,12 +372,34 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh address each run, so a rerun doesn't hit 409 for an existing user.",
+                  "pm.collectionVariables.set('inviteEmail', `jane.doe+${Date.now()}@indus-os.local`);"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "",
                   "const res = pm.response.json();",
-                  "if (res.id) { pm.collectionVariables.set('userId', res.id); }"
+                  "",
+                  "pm.test('invites a pending user with the sent email', () => {",
+                  "  pm.expect(res.email).to.eql(pm.collectionVariables.get('inviteEmail'));",
+                  "});",
+                  "",
+                  "// Cleared on failure, so Update User Status can never act on a stale id.",
+                  "if (pm.response.code === 201 && res.id) {",
+                  "  pm.collectionVariables.set('invitedUserId', res.id);",
+                  "} else {",
+                  "  pm.collectionVariables.unset('invitedUserId');",
+                  "}"
                 ]
               }
             }
@@ -392,13 +422,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/users/{{userId}}/status",
+              "raw": "{{baseUrl}}/users/{{invitedUserId}}/status",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "users",
-                "{{userId}}",
+                "{{invitedUserId}}",
                 "status"
               ]
             },
@@ -411,32 +441,19 @@
                 }
               }
             }
-          }
-        },
-        {
-          "name": "Revoke Session",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}",
-                "type": "text"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Never suspend yourself: only run against a user Invite User just created.",
+                  "if (!pm.collectionVariables.get('invitedUserId')) { pm.execution.skipRequest(); }"
+                ]
               }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{userId}}/sessions/{{sessionId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{userId}}",
-                "sessions",
-                "{{sessionId}}"
-              ]
             }
-          }
+          ]
         }
       ]
     },
@@ -526,6 +543,16 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh database may have no notification for you yet.",
+                  "if (!pm.collectionVariables.get('notificationId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -837,14 +864,14 @@
                 "versions"
               ]
             },
-            "description": "`src` below is a placeholder path. Point it at a real local file (type/size must match STORAGE_ALLOWED_MIME_TYPES / STORAGE_MAX_FILE_SIZE_MB) before running this request.",
+            "description": "`src` is relative to the repository root, so run the collection from there (or point it at any file allowed by STORAGE_ALLOWED_MIME_TYPES / STORAGE_MAX_FILE_SIZE_MB).",
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "file",
                   "type": "file",
-                  "src": "./sample.pdf"
+                  "src": "postman/fixtures/sample.pdf"
                 }
               ]
             }
@@ -2963,7 +2990,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"gate\": \"QA\",\n  \"reason\": \"Docs-only change, nothing to test\"\n}",
+              "raw": "{\n  \"gate\": \"REVIEW\",\n  \"reason\": \"Reviewed in pairing already\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2983,7 +3010,7 @@
                   "",
                   "pm.test('records the skip', () => {",
                   "  pm.expect(res.taskId).to.eql(pm.collectionVariables.get('taskId'));",
-                  "  pm.expect(res.gate).to.eql('QA');",
+                  "  pm.expect(res.gate).to.eql('REVIEW');",
                   "  pm.expect(res.skippedBy).to.eql(pm.collectionVariables.get('myUserId'));",
                   "});"
                 ]
@@ -3693,7 +3720,7 @@
                 },
                 {
                   "key": "actorId",
-                  "value": "{{userId}}",
+                  "value": "{{myUserId}}",
                   "disabled": true
                 },
                 {
@@ -4876,6 +4903,59 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Sign Out",
+      "item": [
+        {
+          "name": "Revoke Session",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{myUserId}}/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{myUserId}}",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -4893,10 +4973,6 @@
     },
     {
       "key": "mfaSecret",
-      "value": ""
-    },
-    {
-      "key": "userId",
       "value": ""
     },
     {
@@ -5001,6 +5077,18 @@
     },
     {
       "key": "approvalDueAt",
+      "value": ""
+    },
+    {
+      "key": "inviteEmail",
+      "value": ""
+    },
+    {
+      "key": "invitedUserId",
+      "value": ""
+    },
+    {
+      "key": "totpCode",
       "value": ""
     }
   ]
