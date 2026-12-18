@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { IAuditWriter } from '../contracts/interfaces';
+import { IAuditWriter, IEventBus } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -24,6 +24,7 @@ import {
 } from './dto/assignments.dto';
 import { parseIfMatch, staleVersion } from './task-concurrency';
 import { toResponse } from './task.mapper';
+import { emitTaskAssigned } from './task-assigned.event';
 
 const DEFAULT_LIMIT = 50;
 
@@ -68,6 +69,8 @@ export class TaskAssignmentsService {
     private readonly access: ProjectAccessService,
     @Inject(CONTRACTS_TOKENS.AUDIT_WRITER)
     private readonly auditWriter: IAuditWriter,
+    @Inject(CONTRACTS_TOKENS.EVENT_BUS)
+    private readonly eventBus: IEventBus,
   ) {}
 
   async assign(
@@ -148,6 +151,15 @@ export class TaskAssignmentsService {
     });
 
     await this.audit(user, taskId, previous, result, sourceIp);
+    await emitTaskAssigned(this.eventBus, this.logger, {
+      orgId: task.orgId,
+      taskId,
+      actorId: user.userId,
+      assignmentId: result.id,
+      assigneeId: dto.assigneeId,
+      previousAssigneeId: previous,
+      via: 'assignment',
+    });
     return result;
   }
 
