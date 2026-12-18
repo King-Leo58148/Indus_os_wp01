@@ -27,12 +27,19 @@ import {
 import { Request } from 'express';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
+  CancelReviewDto,
+  CompleteReviewDto,
+  CompleteReviewResultDto,
+  CreateReviewCommentDto,
   CreateReviewDto,
   ListReviewsQueryDto,
   ListTaskReviewsQueryDto,
+  ReviewCommentPageDto,
+  ReviewCommentResponseDto,
   ReviewPageDto,
   ReviewResponseDto,
 } from './dto/reviews.dto';
+import { ReviewActionsService } from './review-actions.service';
 import { ReviewsService } from './reviews.service';
 
 // No @RequirePermissions here: what a user may do depends on the project, so
@@ -41,7 +48,10 @@ import { ReviewsService } from './reviews.service';
 @ApiBearerAuth()
 @Controller()
 export class ReviewsController {
-  constructor(private readonly reviews: ReviewsService) {}
+  constructor(
+    private readonly reviews: ReviewsService,
+    private readonly actions: ReviewActionsService,
+  ) {}
 
   @Post('tasks/:id/reviews')
   @HttpCode(HttpStatus.CREATED)
@@ -109,5 +119,86 @@ export class ReviewsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.reviews.findOne(req.user, id);
+  }
+
+  @Post('reviews/:id/complete')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record the outcome of a review (review.complete)',
+    description:
+      'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. With a passing outcome plus approverId and approvalDueAt, it also asks that manager for final approval and moves the task to Awaiting Approval (the task must be in review). Otherwise only the outcome is recorded.',
+  })
+  @ApiOkResponse({ type: CompleteReviewResultDto })
+  @ApiBadRequestResponse({ description: 'Invalid outcome or a missing summary' })
+  @ApiForbiddenResponse({ description: 'Not the named reviewer, or no review.complete' })
+  @ApiNotFoundResponse({ description: 'No such review' })
+  @ApiConflictResponse({ description: 'review_not_pending' })
+  complete(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CompleteReviewDto,
+  ) {
+    return this.actions.complete(req.user, id, dto, { sourceIp: req.ip });
+  }
+
+  @Post('reviews/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a pending review (review.create)',
+    description:
+      'A reason is required. The person who requested the review may cancel it; an admin or project admin may as an audited override. This is not in the API file (G8).',
+  })
+  @ApiOkResponse({ type: ReviewResponseDto })
+  @ApiForbiddenResponse({ description: 'Not the requester or a project admin' })
+  @ApiNotFoundResponse({ description: 'No such review' })
+  @ApiConflictResponse({ description: 'review_not_pending' })
+  @ApiUnprocessableEntityResponse({ description: 'A reason is required' })
+  cancel(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelReviewDto,
+  ) {
+    return this.actions.cancel(req.user, id, dto, { sourceIp: req.ip });
+  }
+
+  @Post('reviews/:id/comments')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Comment on a review (review.comment)' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Repeat the same request with the same key to get the same comment.',
+  })
+  @ApiCreatedResponse({ type: ReviewCommentResponseDto })
+  @ApiBadRequestResponse({
+    description: 'Invalid body, or parentId is not on this review',
+  })
+  @ApiForbiddenResponse({ description: 'Missing review.comment in this project' })
+  @ApiNotFoundResponse({ description: 'No such review' })
+  @ApiConflictResponse({ description: 'The Idempotency-Key was used with other details' })
+  comment(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateReviewCommentDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.actions.comment(req.user, id, dto, { idempotencyKey });
+  }
+
+  @Get('reviews/:id/comments')
+  @ApiOperation({
+    summary: 'Comments on a review, oldest first (review.read)',
+    description: 'Not in the API file (G4); needed to read what comment posts.',
+  })
+  @ApiOkResponse({ type: ReviewCommentPageDto })
+  @ApiBadRequestResponse({ description: 'Invalid limit or cursor' })
+  @ApiForbiddenResponse({ description: 'Missing review.read in this project' })
+  @ApiNotFoundResponse({ description: 'No such review' })
+  listComments(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListTaskReviewsQueryDto,
+  ) {
+    return this.actions.listComments(req.user, id, query);
   }
 }

@@ -9,7 +9,13 @@ describe('ReviewsController', () => {
     list: jest.fn(),
     findOne: jest.fn(),
   };
-  const controller = new ReviewsController(reviews as never);
+  const actions = {
+    complete: jest.fn(),
+    cancel: jest.fn(),
+    comment: jest.fn(),
+    listComments: jest.fn(),
+  };
+  const controller = new ReviewsController(reviews as never, actions as never);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -32,5 +38,32 @@ describe('ReviewsController', () => {
     expect(reviews.listForTask).toHaveBeenCalledWith(user, 'task-1', { limit: 5 });
     expect(reviews.list).toHaveBeenCalledWith(user, { status: 'PENDING' });
     expect(reviews.findOne).toHaveBeenCalledWith(user, 'review-1');
+  });
+
+  it('complete, cancel, comment and listComments pass everything on', async () => {
+    await controller.complete(req, 'r1', { status: 'PASSED', summary: 's' } as never);
+    await controller.cancel(req, 'r1', { reason: 'why' });
+    await controller.comment(req, 'r1', { body: 'hi' } as never, 'k1');
+    await controller.listComments(req, 'r1', { limit: 3 });
+
+    expect(actions.complete).toHaveBeenCalledWith(
+      user,
+      'r1',
+      { status: 'PASSED', summary: 's' },
+      { sourceIp: '127.0.0.1' },
+    );
+    expect(actions.cancel).toHaveBeenCalledWith(
+      user,
+      'r1',
+      { reason: 'why' },
+      { sourceIp: '127.0.0.1' },
+    );
+    expect(actions.comment).toHaveBeenCalledWith(
+      user,
+      'r1',
+      { body: 'hi' },
+      { idempotencyKey: 'k1' },
+    );
+    expect(actions.listComments).toHaveBeenCalledWith(user, 'r1', { limit: 3 });
   });
 });
