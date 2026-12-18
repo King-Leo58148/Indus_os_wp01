@@ -108,3 +108,11 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - PR #36 (2.3 delete) merged into `feature/tasks-remaining` at `d93c359`, CI green.
 - Branch `feature/projects-minimum-endpoints`, from `d93c359`. No migration. `POST /projects`, `GET`/`POST /projects/{id}/members`, `POST /projects/{id}/lists` in `src/projects`; `ProjectAccessService.canInOrganisation`. Defaults: decisions file, "Minimum project endpoints".
 - Checks (throwaway Postgres `localhost:55432`, database `indus_p2`): schema diff 0; lint, format, typecheck, build clean; unit 607; e2e 670 (16 suites; new suite `projects`, 20 tests).
+- PR #37 merged into `feature/tasks-remaining` at `8c65252`, CI green.
+
+## End of run 2 (18 Dec 2026)
+
+- Merged into `feature/tasks-remaining` this run: #32 (7.3), #34 (6.3 gate rules and QA gate), #35 (7.4 gate skip), #36 (2.3 delete), #37 (minimum project endpoints). 6.4 was already in (#19).
+- Skipped: assignments with history (undefined; question for the lead); 4.1 subtasks (Developer 1's notification call-site PR is not in `main`: #27 added categories and routing only, and no task code publishes TASK_ASSIGNED yet).
+- Open for the lead: minimum fields of Developer 3's QA event; type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
+- Next: snapshot `snapshot/tasks-for-main-3` and a draft PR to `main` (not merged). It supersedes draft PR #33.
