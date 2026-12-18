@@ -342,7 +342,12 @@ describe('DocumentsService', () => {
     }
 
     it('on APPROVED: updates status, creates the approval row, emits document.approved, and writes an audit record', async () => {
-      mockPrisma.document.findUnique.mockResolvedValue({ id: 'doc-1', title: 't', status: 'DRAFT' });
+      mockPrisma.document.findUnique.mockResolvedValue({
+        id: 'doc-1',
+        title: 't',
+        status: 'DRAFT',
+        ownerUserId: 'owner-1',
+      });
       mockPrisma.organization.findFirst.mockResolvedValue({ id: 'org-1' });
       const approval = { id: 'approval-1', decision: 'APPROVED', comment: null, createdAt: new Date() };
       mockTransaction(1, approval);
@@ -354,6 +359,7 @@ describe('DocumentsService', () => {
       expect(emitted.eventName).toBe('document.approved');
       expect(emitted.recordId).toBe('doc-1');
       expect(emitted.actorId).toBe('approver-1');
+      expect(emitted.payload.ownerUserId).toBe('owner-1');
       expect(emitted.orgId).toBe('org-1');
       expect(emitted.schemaVersion).toBe('1.0');
 
