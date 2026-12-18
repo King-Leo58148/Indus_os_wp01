@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Update Task Comment"
+order: 3000
+url: "{{baseUrl}}/tasks/{{taskId}}/comments/{{commentId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"body\": \"Edited: double checked, criteria are met.\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('updates the body and sets editedAt', () => {
+        pm.expect(res.body).to.eql('Edited: double checked, criteria are met.');
+        pm.expect(res.editedAt).to.not.be.null;
+      });
+    language: "text/javascript"

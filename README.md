@@ -75,6 +75,10 @@ All routes are prefixed `/api/v1`.
 | POST | `/documents/:id/versions` | Requires `documents:create` **and** ownership — multipart `file` upload (50 MiB hard cap; the configurable MIME allowlist/size limit from `STORAGE_*` env vars is enforced underneath) |
 | GET | `/documents/:id/download` | Requires `documents:view` — streams the latest uploaded version; 404 if none has been uploaded |
 | POST | `/documents/:id/approvals` | Requires `documents:approve` — `{ decision: "APPROVED"|"REJECTED", comment? }`; only valid while the document is `DRAFT` (409 otherwise); `APPROVED` emits `document.approved` on the event bus, both decisions write an audit record |
+| POST | `/tasks/:id/comments` | Requires `task.comment.create` in the task's project — `{ body, parentId? }`; `parentId` must be an existing comment on the same task |
+| GET | `/tasks/:id/comments` | Requires `task.comment.read` — `?limit&cursor`, oldest first |
+| PATCH | `/tasks/:id/comments/:commentId` | Author only (403 for anyone else, regardless of role — there is no `task.comment.edit.any`) **and** `task.comment.edit.own` — `{ body }` |
+| DELETE | `/tasks/:id/comments/:commentId` | `task.comment.delete.own` for the author, `task.comment.delete.any` for anyone else (leads) — soft delete |
 | GET | `/admin/roles` | Requires `role.read` — lists roles with their flattened `permissions: string[]` |
 | POST | `/admin/roles` | Requires `role.manage` — `{ name, description?, isPrivileged? }`; 409 if the name already exists |
 | PUT | `/admin/roles/:id/permissions` | Requires `role.manage` — `{ permissionCodes: string[] }`; **replaces** the role's entire permission set (400 on an unknown code) |
@@ -103,6 +107,8 @@ All routes are prefixed `/api/v1`.
 | GET | `/communication/meetings/:id` | Requires auth only — includes `participants` and `actionItems` |
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
+
+> **Note:** `task_comments` (FR-3.5) is threaded one level via `parentId` and soft-deleted via `deletedAt` (filtered out of `GET /tasks/:id/comments`, never hard-deleted). There is no `task.comment.edit.any` permission in the matrix, so editing is author-only regardless of role — not even `SUPER_ADMIN` can edit someone else's comment, only delete it (`task.comment.delete.any`). No notification or webhook fires on comment create — FR-10's trigger list doesn't include one.
 
 > **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
 
@@ -254,6 +260,8 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `discussionId` | Auto-captured from `Create Discussion`'s response |
 | `meetingId` | Auto-captured from `Create Meeting`'s response |
 | `actionItemId` | Auto-captured from `Add Action Item`'s response |
+| `taskId` | Set manually — no `Create Task` request exists in this collection yet (tasks are Dev 2's endpoints, undocumented here); create one via `POST /tasks` directly or point at an existing task's id |
+| `commentId` | Auto-captured from `Create Task Comment`'s response |
 
 Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you don't need to copy tokens between requests by hand; just run them in order.
 
@@ -293,6 +301,12 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 32. **List Meetings** / **Get Meeting** — confirm `participants`/`actionItems` arrays are present (empty is fine before step 33).
 33. **Add Action Item** — captures `actionItemId`; status starts `OPEN`.
 34. **Update Action Item** — moves it to `DONE`; try `linkedTaskId` too (the stub `ITaskLinkPort` accepts any UUID today — real validation arrives at Phase 4).
+35. Set `{{taskId}}` manually first (§6.3 — no `Create Task` request exists here yet). **Create Task Comment** — captures `commentId`.
+36. **List Task Comments** — confirm it shows up, oldest first.
+37. **Update Task Comment** — only works as the comment's own author; try it as a different user to see the 403.
+38. **Delete Task Comment** — soft delete; re-running **List Task Comments** afterward no longer shows it.
+
+> **Note:** Tasks, Reviews, status transitions and reviewer-change (all Dev 2's endpoints) have no Postman requests in this collection at all — only the `task_comments` endpoints above do. That gap pre-dates this change and isn't closed here.
 
 ### 6.5 Generating a TOTP code for MFA steps
 

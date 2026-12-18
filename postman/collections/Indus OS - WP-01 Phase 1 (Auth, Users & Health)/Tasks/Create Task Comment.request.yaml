@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "Create Task Comment"
+order: 1000
+url: "{{baseUrl}}/tasks/{{taskId}}/comments"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"body\": \"Looks good, just double check the acceptance criteria.\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the comment on this task', () => {
+        pm.expect(res.taskId).to.eql(pm.collectionVariables.get('taskId'));
+        pm.expect(res.body).to.eql('Looks good, just double check the acceptance criteria.');
+        pm.expect(res.parentId).to.be.null;
+        pm.expect(res.editedAt).to.be.null;
+      });
+
+      if (res.id) { pm.collectionVariables.set('commentId', res.id); }
+    language: "text/javascript"

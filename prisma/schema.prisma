@@ -644,6 +644,7 @@ model Task {
   parent       Task?        @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
   subtasks     Task[]       @relation("Subtasks")
   reviews      Review[]
+  comments     TaskComment[]
 
   @@index([projectId])
   @@index([listId])
@@ -766,4 +767,23 @@ model ReviewComment {
   @@index([reviewId, createdAt])
   @@index([parentId])
   @@map("review_comments")
+}
+
+model TaskComment {
+  id        String    @id @default(uuid()) @db.Uuid
+  taskId    String    @map("task_id") @db.Uuid
+  parentId  String?   @map("parent_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  task    Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  parent  TaskComment?  @relation("TaskCommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
+  replies TaskComment[] @relation("TaskCommentReplies")
+
+  @@index([taskId, createdAt])
+  @@index([parentId])
+  @@map("task_comments")
 }
