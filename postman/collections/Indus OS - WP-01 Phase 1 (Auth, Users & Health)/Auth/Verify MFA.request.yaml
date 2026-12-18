@@ -7,8 +7,34 @@ headers:
   Content-Type: "application/json"
 body:
   type: "json"
-  content: "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"123456\",\n  \"rememberDevice\": false\n}"
+  content: "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"{{totpCode}}\",\n  \"rememberDevice\": false\n}"
 scripts:
+  - type: "beforeRequest"
+    code: |-
+      // RFC 6238 TOTP (SHA-1, 30 s, 6 digits) from the base32 mfaSecret, which
+      // MFA Enroll captures. A fixed code can never pass for an enrolled user.
+      const secret = (pm.collectionVariables.get('mfaSecret') || '').replace(/=+$/, '').toUpperCase();
+      if (!secret) {
+        throw new Error('Set mfaSecret (run MFA Enroll, or paste the account secret) before Verify MFA');
+      }
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      let bits = '';
+      for (const ch of secret) {
+        const v = alphabet.indexOf(ch);
+        if (v < 0) throw new Error('mfaSecret is not base32');
+        bits += v.toString(2).padStart(5, '0');
+      }
+      let keyHex = '';
+      for (let i = 0; i + 8 <= bits.length; i += 8) {
+        keyHex += parseInt(bits.slice(i, i + 8), 2).toString(16).padStart(2, '0');
+      }
+      const counter = Math.floor(Date.now() / 1000 / 30);
+      const counterHex = counter.toString(16).padStart(16, '0');
+      const hmac = CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counterHex), CryptoJS.enc.Hex.parse(keyHex)).toString(CryptoJS.enc.Hex);
+      const offset = parseInt(hmac.slice(-1), 16);
+      const binary = parseInt(hmac.substr(offset * 2, 8), 16) & 0x7fffffff;
+      pm.collectionVariables.set('totpCode', String(binary % 1000000).padStart(6, '0'));
+    language: "text/javascript"
   - type: "afterResponse"
     code: "const res = pm.response.json();\nif (res.accessToken) { pm.collectionVariables.set('accessToken', res.accessToken); }\nif (res.sessionId) { pm.collectionVariables.set('sessionId', res.sessionId); }"
     language: "text/javascript"
