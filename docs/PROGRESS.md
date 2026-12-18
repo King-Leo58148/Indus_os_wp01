@@ -184,3 +184,10 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_assigned`): schema diff 0; lint, format, typecheck, build clean; unit 656; e2e 726 (6 new cases in `tasks-assignments`). Mutations: a random key fails 3 unit and 2 e2e tests; no emit on PATCH fails 1 unit and 1 e2e test.
 - PR B (approval events, removing the direct approval notices) waits for Developer 1's subscriber text and my OK.
 
+### Merge `main` (#59) into `feature/tasks-remaining`
+- PR #60, merged at `471e9c5` after green CI. One test change: self-assignment now sends no notice (#59 skips actor = recipient). Checks (database `indus_sync3`): schema diff 0; unit 663; e2e 726.
+
+### PR B: emit approval.requested and approval.decided
+- Branch `feature/emit-approval-events`, from `471e9c5`. No migration. Events emitted from approval request (and the hand-off) and from decisions; the direct notices for those two are removed. Defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_approvals`): schema diff 0; lint, format, typecheck, build clean; unit 673 (new `approval-events.spec.ts`, a contract test against Developer 1's notice map); e2e 736 (10 new cases). Mutations: a random key fails 2 unit and 5 e2e tests; no decided emit fails 4 unit and 7 e2e tests.
+

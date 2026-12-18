@@ -86,19 +86,19 @@ function setup() {
   };
   const access = { resolve: jest.fn().mockResolvedValue(decideable) };
   const audit = { write: jest.fn() };
-  const notifications = { publish: jest.fn() };
+  const eventBus = { emit: jest.fn() };
   const service = new ApprovalDecisionsService(
     prisma as never,
     access as never,
     audit,
-    notifications,
+    eventBus,
   );
-  return { service, prisma, tx, access, audit, notifications };
+  return { service, prisma, tx, access, audit, eventBus };
 }
 
 describe('ApprovalDecisionsService.decide', () => {
-  it('T-13: the named approver approves; the decision, activity, audit and a notice follow', async () => {
-    const { service, tx, audit, notifications } = setup();
+  it('T-13: the named approver approves; the decision, activity, audit and the event follow', async () => {
+    const { service, tx, audit, eventBus } = setup();
 
     const result = await service.decide(
       asUser('approver-1'),
@@ -128,9 +128,47 @@ describe('ApprovalDecisionsService.decide', () => {
     expect(audit.write).toHaveBeenCalledWith(
       expect.objectContaining({ actionType: 'APPROVAL_DECIDED', sourceIp: 'ip' }),
     );
-    expect(notifications.publish).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientUserId: 'requester-1' }),
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'approval.decided',
+        recordId: 'task-1',
+        actorId: 'approver-1',
+        idempotencyKey: 'approval.decided:approval-1',
+        orgId: 'org-1',
+        schemaVersion: '1.0',
+        payload: {
+          taskId: 'task-1',
+          taskTitle: 'The report',
+          approvalId: 'approval-1',
+          approverId: 'approver-1',
+          requestedBy: 'requester-1',
+          dueAt: null,
+          decision: 'APPROVED',
+          decidedBy: 'approver-1',
+          override: false,
+        },
+      }),
     );
+    // After the audit entry, as for the other task events.
+    expect(audit.write.mock.invocationCallOrder[0]).toBeLessThan(
+      eventBus.emit.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('sends the deadline as an ISO string', async () => {
+    const { service, prisma, eventBus } = setup();
+    prisma.taskApprovalRequest.findFirst.mockResolvedValue(
+      approvalRow({ dueAt: new Date('2026-12-21T09:00:00Z') }),
+    );
+    await service.decide(asUser('approver-1'), 'approval-1', {
+      decision: 'CHANGES_REQUESTED',
+      comment: 'Fix the totals',
+    } as never);
+    expect(eventBus.emit.mock.calls[0][0].payload).toMatchObject({
+      dueAt: '2026-12-21T09:00:00.000Z',
+      decision: 'CHANGES_REQUESTED',
+    });
   });
 
   it('T-12: refuses someone who is not the named approver', async () => {
@@ -176,6 +214,32 @@ describe('ApprovalDecisionsService.decide', () => {
     );
     expect(tx.activityEvent.create.mock.calls[0][0].data.metadata).toMatchObject({
       override: true,
+    });
+  });
+
+  it('T-15: an admin override still tells the requester, and names the admin', async () => {
+    const { service, access, eventBus } = setup();
+    access.resolve.mockResolvedValue({
+      isAdmin: true,
+      isMember: false,
+      permissions: new Set(),
+    });
+
+    await service.decide(asUser('admin'), 'approval-1', {
+      decision: 'REJECTED',
+      comment: 'Out of scope',
+    } as never);
+
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(eventBus.emit.mock.calls[0][0]).toMatchObject({
+      actorId: 'admin',
+      payload: {
+        requestedBy: 'requester-1',
+        approverId: 'approver-1',
+        decidedBy: 'admin',
+        decision: 'REJECTED',
+        override: true,
+      },
     });
   });
 
@@ -286,7 +350,7 @@ describe('ApprovalDecisionsService.decide', () => {
   });
 
   it('answers 409 and writes nothing when the task changed since it was read', async () => {
-    const { service, tx, audit, notifications } = setup();
+    const { service, tx, audit, eventBus } = setup();
     tx.task.updateMany.mockResolvedValue({ count: 0 });
 
     expect(
@@ -298,7 +362,7 @@ describe('ApprovalDecisionsService.decide', () => {
       ),
     ).toBe(409);
     expect(audit.write).not.toHaveBeenCalled();
-    expect(notifications.publish).not.toHaveBeenCalled();
+    expect(eventBus.emit).not.toHaveBeenCalled();
   });
 
   it('answers 409 when the workflow has no cancelled or working status to move to', async () => {
@@ -362,10 +426,10 @@ describe('ApprovalDecisionsService.decide', () => {
     expect(access.resolve).not.toHaveBeenCalled();
   });
 
-  it('still succeeds when the audit write and the notice fail', async () => {
-    const { service, audit, notifications } = setup();
+  it('still succeeds when the audit write and the event fail', async () => {
+    const { service, audit, eventBus } = setup();
     audit.write.mockRejectedValue(new Error('down'));
-    notifications.publish.mockRejectedValue(new Error('down'));
+    eventBus.emit.mockRejectedValue(new Error('down'));
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
 
     await expect(

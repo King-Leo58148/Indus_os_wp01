@@ -93,19 +93,21 @@ function setup() {
   const audit = { write: jest.fn() };
   const notifications = { publish: jest.fn() };
   const gates = { gateFor: jest.fn().mockResolvedValue(defaultGate('feature')) };
+  const eventBus = { emit: jest.fn() };
   const service = new ApprovalsService(
     prisma as never,
     access as never,
     audit,
     notifications,
     gates as never,
+    eventBus,
   );
-  return { service, prisma, tx, access, audit, notifications, gates };
+  return { service, prisma, tx, access, audit, notifications, gates, eventBus };
 }
 
 describe('ApprovalsService.create', () => {
-  it('saves the request and its activity, then audits and notifies the approver', async () => {
-    const { service, tx, access, audit, notifications } = setup();
+  it('saves the request and its activity, then audits and emits approval.requested', async () => {
+    const { service, tx, access, audit, notifications, eventBus } = setup();
 
     const result = await service.create(asUser('requester-1'), 'task-1', dto, {
       sourceIp: 'ip',
@@ -138,11 +140,29 @@ describe('ApprovalsService.create', () => {
     expect(audit.write).toHaveBeenCalledWith(
       expect.objectContaining({ actionType: 'APPROVAL_REQUESTED', sourceIp: 'ip' }),
     );
-    expect(notifications.publish).toHaveBeenCalledWith(
+    // The approver's notice now comes from the event, not a direct call.
+    expect(notifications.publish).not.toHaveBeenCalled();
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(eventBus.emit).toHaveBeenCalledWith(
       expect.objectContaining({
-        recipientUserId: 'manager-1',
-        category: 'APPROVAL_REQUEST',
+        eventName: 'approval.requested',
+        recordId: 'task-1',
+        actorId: 'requester-1',
+        idempotencyKey: `approval.requested:${approvalRow.id}`,
+        orgId: 'org-1',
+        schemaVersion: '1.0',
+        payload: {
+          taskId: 'task-1',
+          taskTitle: 'The report',
+          approvalId: approvalRow.id,
+          approverId: 'manager-1',
+          requestedBy: 'requester-1',
+          dueAt: DUE,
+        },
       }),
+    );
+    expect(audit.write.mock.invocationCallOrder[0]).toBeLessThan(
+      eventBus.emit.mock.invocationCallOrder[0],
     );
   });
 
@@ -187,6 +207,18 @@ describe('ApprovalsService.create', () => {
 
     expect(JSON.stringify(error?.getResponse())).toContain('approval_pending');
     expect(tx.taskApprovalRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('emits nothing when the request is refused or already pending', async () => {
+    const refused = setup();
+    refused.access.assertCan.mockRejectedValue(new ForbiddenException());
+    await refused.service.create(asUser('requester-1'), 'task-1', dto).catch(() => null);
+    expect(refused.eventBus.emit).not.toHaveBeenCalled();
+
+    const pending = setup();
+    pending.tx.taskApprovalRequest.findFirst.mockResolvedValue({ id: 'other' });
+    await pending.service.create(asUser('requester-1'), 'task-1', dto).catch(() => null);
+    expect(pending.eventBus.emit).not.toHaveBeenCalled();
   });
 
   describe('the approver', () => {
@@ -316,7 +348,7 @@ describe('ApprovalsService.create', () => {
     });
 
     it('replays the stored response, and answers 409 for other details', async () => {
-      const { service, prisma } = setup();
+      const { service, prisma, eventBus } = setup();
       prisma.idempotencyKey.findUnique.mockResolvedValue({
         requestHash: hash,
         responseBody: { id: 'stored' },
@@ -325,6 +357,7 @@ describe('ApprovalsService.create', () => {
         service.create(asUser('requester-1'), 'task-1', dto, { idempotencyKey: 'k1' }),
       ).resolves.toEqual({ id: 'stored' });
       expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
 
       prisma.idempotencyKey.findUnique.mockResolvedValue({
         requestHash: 'x',
@@ -353,10 +386,10 @@ describe('ApprovalsService.create', () => {
     });
   });
 
-  it('still succeeds when the audit write and the notice fail', async () => {
-    const { service, audit, notifications } = setup();
+  it('still succeeds when the audit write and the event fail', async () => {
+    const { service, audit, eventBus } = setup();
     audit.write.mockRejectedValue(new Error('down'));
-    notifications.publish.mockRejectedValue(new Error('down'));
+    eventBus.emit.mockRejectedValue(new Error('down'));
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
 
     await expect(
@@ -420,7 +453,7 @@ describe('ApprovalsService.cancel', () => {
   });
 
   it('lets the requester cancel, keeps a task that is not waiting where it is', async () => {
-    const { service, prisma, tx, audit, notifications } = setup();
+    const { service, prisma, tx, audit, notifications, eventBus } = setup();
     prisma.taskApprovalRequest.findFirst.mockResolvedValue(stored());
     tx.taskApprovalRequest.findUniqueOrThrow.mockResolvedValue({
       ...approvalRow,
@@ -442,6 +475,8 @@ describe('ApprovalsService.cancel', () => {
     expect(notifications.publish).toHaveBeenCalledWith(
       expect.objectContaining({ recipientUserId: 'manager-1' }),
     );
+    // Cancel keeps its direct notice and has no domain event.
+    expect(eventBus.emit).not.toHaveBeenCalled();
   });
 
   it('sends a task waiting in Awaiting Approval back to In Review', async () => {
