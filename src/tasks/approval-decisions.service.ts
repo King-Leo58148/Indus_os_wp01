@@ -21,10 +21,20 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { toApproval } from './approval.mapper';
 import { ApprovalResponseDto, DecideApprovalDto } from './dto/approvals.dto';
 import { conflict, staleVersion } from './task-concurrency';
+import {
+  checkIdempotencyKey,
+  lostRace,
+  replayStored,
+  requestHashOf,
+  storeResponse,
+} from './idempotency';
 
 export interface DecideOptions {
+  idempotencyKey?: string;
   sourceIp?: string;
 }
+
+const DECIDE_ENDPOINT = 'POST /approvals/{id}/decisions';
 
 /**
  * What a decision does to a task that is waiting in the approval status: a
@@ -53,8 +63,9 @@ export class ApprovalDecisionsService {
     user: AuthenticatedUser,
     id: string,
     dto: DecideApprovalDto,
-    { sourceIp }: DecideOptions = {},
+    { idempotencyKey, sourceIp }: DecideOptions = {},
   ): Promise<ApprovalResponseDto> {
+    checkIdempotencyKey(idempotencyKey);
     const approval = await this.prisma.taskApprovalRequest.findFirst({
       where: { id, task: { deletedAt: null, project: { deletedAt: null } } },
       include: { task: { include: { status: true } } },
@@ -88,44 +99,84 @@ export class ApprovalDecisionsService {
         'A rejection or a request for changes needs a comment',
       );
     }
+    // Permission comes first, so a repeat is refused once access is lost.
+    const requestHash = requestHashOf([id, dto.decision, comment ?? null]);
+    const replay = (key: string) =>
+      replayStored<ApprovalResponseDto>(
+        this.prisma,
+        user.userId,
+        DECIDE_ENDPOINT,
+        key,
+        requestHash,
+      );
+    if (idempotencyKey) {
+      const earlier = await replay(idempotencyKey);
+      if (earlier) return earlier;
+    }
     if (approval.status !== TaskApprovalStatus.PENDING) throw this.notPending();
 
     const move = await this.planMove(approval, dto.decision);
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // The status is checked again in the write: two decisions cannot both win.
-      const changed = await tx.taskApprovalRequest.updateMany({
-        where: { id, status: TaskApprovalStatus.PENDING },
-        data: { status: dto.decision, updatedAt: new Date() },
-      });
-      if (changed.count !== 1) throw this.notPending();
-      const decision = await tx.taskApprovalDecision.create({
-        data: { approvalId: id, decidedBy: user.userId, decision: dto.decision, comment },
-      });
-      await tx.activityEvent.create({
-        data: {
-          orgId: task.orgId,
-          entityType: 'task',
-          entityId: task.id,
-          actorId: user.userId,
-          eventType: 'task.approval_decided',
-          beforeJson: { status: approval.status },
-          afterJson: { status: dto.decision, decisionId: decision.id },
-          metadata: {
+    let updated: ApprovalResponseDto;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        // The status is checked again in the write: two decisions cannot both win.
+        const changed = await tx.taskApprovalRequest.updateMany({
+          where: { id, status: TaskApprovalStatus.PENDING },
+          data: { status: dto.decision, updatedAt: new Date() },
+        });
+        if (changed.count !== 1) throw this.notPending();
+        const decision = await tx.taskApprovalDecision.create({
+          data: {
             approvalId: id,
+            decidedBy: user.userId,
             decision: dto.decision,
-            override,
-            comment: comment ?? null,
+            comment,
           },
-        },
+        });
+        await tx.activityEvent.create({
+          data: {
+            orgId: task.orgId,
+            entityType: 'task',
+            entityId: task.id,
+            actorId: user.userId,
+            eventType: 'task.approval_decided',
+            beforeJson: { status: approval.status },
+            afterJson: { status: dto.decision, decisionId: decision.id },
+            metadata: {
+              approvalId: id,
+              decision: dto.decision,
+              override,
+              comment: comment ?? null,
+            },
+          },
+        });
+        if (move) await this.moveTask(tx, approval, move, user.userId, comment);
+        const row = await tx.taskApprovalRequest.findUniqueOrThrow({
+          where: { id },
+          include: { decisions: { orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] } },
+        });
+        const response = toApproval(row);
+        if (idempotencyKey) {
+          await storeResponse(
+            tx,
+            user.userId,
+            DECIDE_ENDPOINT,
+            idempotencyKey,
+            requestHash,
+            response,
+          );
+        }
+        return response;
       });
-      if (move) await this.moveTask(tx, approval, move, user.userId, comment);
-      const row = await tx.taskApprovalRequest.findUniqueOrThrow({
-        where: { id },
-        include: { decisions: { orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] } },
-      });
-      return toApproval(row);
-    });
+    } catch (err) {
+      // The same request arrived twice at once and the other copy won.
+      if (idempotencyKey && lostRace(err, 'approval_not_pending')) {
+        const earlier = await replay(idempotencyKey);
+        if (earlier) return earlier;
+      }
+      throw err;
+    }
 
     await this.audit(
       user,
