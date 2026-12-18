@@ -20,6 +20,13 @@ import { IAuditWriter, INotificationPublisher } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
+import {
+  checkIdempotencyKey,
+  lostRace,
+  replayStored,
+  requestHashOf,
+  storeResponse,
+} from '../tasks/idempotency';
 import { conflict } from '../tasks/task-concurrency';
 import {
   AddMemberDto,
@@ -57,6 +64,8 @@ const toList = (l: TaskList): ListResponseDto => ({
  * create a project, add and list members, create a list. Not a projects module:
  * no update, archive, member removal or list editing yet.
  */
+const LIST_ENDPOINT = 'POST /projects/{id}/lists';
+
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
@@ -210,36 +219,75 @@ export class ProjectsService {
     user: AuthenticatedUser,
     projectId: string,
     dto: CreateListDto,
-    { sourceIp }: { sourceIp?: string } = {},
+    { idempotencyKey, sourceIp }: { idempotencyKey?: string; sourceIp?: string } = {},
   ): Promise<ListResponseDto> {
+    checkIdempotencyKey(idempotencyKey);
     const project = await this.writableProject(projectId);
     await this.access.assertCan(user, projectId, 'list.create');
-    const list = await this.prisma.$transaction(async (tx) => {
-      let position = dto.position;
-      if (position === undefined) {
-        const last = await tx.taskList.aggregate({
-          where: { projectId, deletedAt: null },
-          _max: { position: true },
+
+    // Permission comes first, so a repeat is refused once access is lost. A
+    // repeat with the same key and details returns the first list, with no
+    // second list, event or audit entry.
+    const requestHash = requestHashOf([projectId, dto.name, dto.position ?? null]);
+    const replay = (key: string) =>
+      replayStored<ListResponseDto>(
+        this.prisma,
+        user.userId,
+        LIST_ENDPOINT,
+        key,
+        requestHash,
+      );
+    if (idempotencyKey) {
+      const earlier = await replay(idempotencyKey);
+      if (earlier) return earlier;
+    }
+
+    let response: ListResponseDto;
+    try {
+      response = await this.prisma.$transaction(async (tx) => {
+        let position = dto.position;
+        if (position === undefined) {
+          const last = await tx.taskList.aggregate({
+            where: { projectId, deletedAt: null },
+            _max: { position: true },
+          });
+          position = last._max.position === null ? 0 : last._max.position + 1;
+        }
+        const created = await tx.taskList.create({
+          data: { projectId, name: dto.name, position },
         });
-        position = last._max.position === null ? 0 : last._max.position + 1;
+        const result = toList(created);
+        await tx.activityEvent.create({
+          data: {
+            orgId: project.orgId,
+            entityType: 'project',
+            entityId: projectId,
+            actorId: user.userId,
+            eventType: 'project.list_created',
+            afterJson: result as unknown as Prisma.InputJsonObject,
+          },
+        });
+        if (idempotencyKey) {
+          await storeResponse(
+            tx,
+            user.userId,
+            LIST_ENDPOINT,
+            idempotencyKey,
+            requestHash,
+            result,
+          );
+        }
+        return result;
+      });
+    } catch (err) {
+      // The same request arrived twice at once and the other copy won.
+      if (idempotencyKey && lostRace(err)) {
+        const earlier = await replay(idempotencyKey);
+        if (earlier) return earlier;
       }
-      const created = await tx.taskList.create({
-        data: { projectId, name: dto.name, position },
-      });
-      await tx.activityEvent.create({
-        data: {
-          orgId: project.orgId,
-          entityType: 'project',
-          entityId: projectId,
-          actorId: user.userId,
-          eventType: 'project.list_created',
-          afterJson: toList(created) as unknown as Prisma.InputJsonObject,
-        },
-      });
-      return created;
-    });
-    const response = toList(list);
-    await this.audit(user, 'LIST_CREATED', 'task_lists', list.id, response, sourceIp);
+      throw err;
+    }
+    await this.audit(user, 'LIST_CREATED', 'task_lists', response.id, response, sourceIp);
     return response;
   }
 

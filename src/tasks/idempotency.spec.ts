@@ -83,5 +83,7 @@ describe('idempotency helpers', () => {
     expect(lostRace(conflict('version_conflict', 'm'), 'review_not_pending')).toBe(false);
     expect(lostRace(other, 'review_not_pending')).toBe(false);
     expect(lostRace(new Error('x'), 'review_not_pending')).toBe(false);
+    expect(lostRace(p2002)).toBe(true);
+    expect(lostRace(conflict('review_not_pending', 'm'))).toBe(false);
   });
 });

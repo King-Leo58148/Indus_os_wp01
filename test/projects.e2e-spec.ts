@@ -104,6 +104,7 @@ describe('Projects: create, members, lists (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
     await prisma.taskList.deleteMany({ where: { project: { orgId } } });
     await prisma.project.deleteMany({ where: { orgId } });
@@ -333,6 +334,100 @@ describe('Projects: create, members, lists (e2e)', () => {
         name: 'A',
       }).expect(409);
       expect(res.body.error).toBe('project_archived');
+    });
+  });
+
+  describe('POST /projects/{id}/lists: Idempotency-Key', () => {
+    const createList = (user: TestUser, projectId: string, body: object, key: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/lists`)
+        .set('Authorization', `Bearer ${user.token}`)
+        .set('Idempotency-Key', key)
+        .send(body);
+    const listEvents = (projectId: string) =>
+      prisma.activityEvent.count({
+        where: { entityId: projectId, eventType: 'project.list_created' },
+      });
+    const listAudit = (listId: string) =>
+      prisma.auditEvent.count({
+        where: { affectedRecordId: listId, actionType: 'LIST_CREATED' },
+      });
+
+    it('a retry returns the first list, with no second list, event or audit entry', async () => {
+      const projectId = await newProject();
+      const key = randomUUID();
+
+      const first = await createList(
+        users.manager,
+        projectId,
+        { name: 'Backlog' },
+        key,
+      ).expect(201);
+      const second = await createList(
+        users.manager,
+        projectId,
+        { name: 'Backlog' },
+        key,
+      ).expect(201);
+
+      expect(second.body).toEqual(first.body);
+      expect(await prisma.taskList.count({ where: { projectId } })).toBe(1);
+      expect(await listEvents(projectId)).toBe(1);
+      expect(await listAudit(first.body.id)).toBe(1);
+    });
+
+    it('the same key with other details is 409, and nothing more is written', async () => {
+      const projectId = await newProject();
+      const key = randomUUID();
+      await createList(users.manager, projectId, { name: 'Backlog' }, key).expect(201);
+
+      await createList(users.manager, projectId, { name: 'Sprint' }, key).expect(409);
+      await createList(
+        users.manager,
+        projectId,
+        { name: 'Backlog', position: 3 },
+        key,
+      ).expect(409);
+      const other = await newProject();
+      await createList(users.manager, other, { name: 'Backlog' }, key).expect(409);
+
+      expect(await prisma.taskList.count({ where: { projectId } })).toBe(1);
+      expect(await prisma.taskList.count({ where: { projectId: other } })).toBe(0);
+      expect(await listEvents(projectId)).toBe(1);
+    });
+
+    it('without a key a retry is a second list, as before', async () => {
+      const projectId = await newProject();
+      const path = `/projects/${projectId}/lists`;
+      await call('post', users.manager, path, { name: 'Backlog' }).expect(201);
+      await call('post', users.manager, path, { name: 'Backlog' }).expect(201);
+      expect(await prisma.taskList.count({ where: { projectId } })).toBe(2);
+    });
+
+    it('refuses a repeat from someone without list.create (403), and a bad key (400)', async () => {
+      const projectId = await newProject();
+      const key = randomUUID();
+      await createList(users.manager, projectId, { name: 'Backlog' }, key).expect(201);
+      await createList(users.outsider, projectId, { name: 'Backlog' }, key).expect(403);
+      await createList(
+        users.manager,
+        projectId,
+        { name: 'Backlog' },
+        'k'.repeat(101),
+      ).expect(400);
+      expect(await prisma.taskList.count({ where: { projectId } })).toBe(1);
+    });
+
+    it('two simultaneous copies of one request both get the one list', async () => {
+      const projectId = await newProject();
+      const key = randomUUID();
+      const results = await Promise.all([
+        createList(users.manager, projectId, { name: 'Backlog' }, key),
+        createList(users.manager, projectId, { name: 'Backlog' }, key),
+      ]);
+      expect(results.map((r) => r.status)).toEqual([201, 201]);
+      expect(results[1].body).toEqual(results[0].body);
+      expect(await prisma.taskList.count({ where: { projectId } })).toBe(1);
     });
   });
 });

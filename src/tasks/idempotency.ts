@@ -69,12 +69,13 @@ export async function storeResponse(
 /**
  * True when a write failed because a copy of the same request won: the key was
  * saved first (P2002), or the record had already left its pending state
- * (a conflict with the given error code).
+ * (a conflict with the given error code, when one is given).
  */
-export function lostRace(err: unknown, conflictCode: string): boolean {
+export function lostRace(err: unknown, conflictCode?: string): boolean {
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')
     return true;
   return (
+    conflictCode !== undefined &&
     err instanceof ConflictException &&
     (err.getResponse() as { error?: string }).error === conflictCode
   );

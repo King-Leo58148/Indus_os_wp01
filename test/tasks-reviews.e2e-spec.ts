@@ -615,7 +615,13 @@ describe('Tasks: reviews, create and read (e2e)', () => {
 
   describe('GET /reviews', () => {
     it('lists only reviews in projects the caller can read, newest first', async () => {
-      const mine = await seedReview(await makeTask(), '2026-12-05T10:00:00Z');
+      // A reviewer only this test uses: an admin sees every review in the
+      // database, and other suites add reviews at the same time, so the admin's
+      // checks are filtered to this test's own reviews.
+      const solo = await createUser('EMPLOYEE');
+      const mine = await seedReview(await makeTask(), '2026-12-05T10:00:00Z', {
+        reviewerId: solo.id,
+      });
       const theirs = await seedReview(
         await makeTask({
           project: otherProjectId,
@@ -624,13 +630,18 @@ describe('Tasks: reviews, create and read (e2e)', () => {
           reviewerId: null,
         }),
         '2026-12-06T10:00:00Z',
+        { reviewerId: solo.id },
       );
 
       const asMember = await send('get', users.member, '/reviews?limit=100').expect(200);
       const asElsewhere = await send('get', users.elsewhere, '/reviews?limit=100').expect(
         200,
       );
-      const asAdmin = await send('get', users.admin, '/reviews?limit=100').expect(200);
+      const asAdmin = await send(
+        'get',
+        users.admin,
+        `/reviews?reviewerId=${solo.id}&limit=100`,
+      ).expect(200);
       const asOutsider = await send('get', users.outsider, '/reviews').expect(200);
 
       const idsOf = (res: { body: { data: { id: string }[] } }) =>
@@ -639,10 +650,14 @@ describe('Tasks: reviews, create and read (e2e)', () => {
       expect(idsOf(asMember)).not.toContain(theirs.id);
       expect(idsOf(asElsewhere)).toContain(theirs.id);
       expect(idsOf(asElsewhere)).not.toContain(mine.id);
-      expect(idsOf(asAdmin)).toEqual(expect.arrayContaining([mine.id, theirs.id]));
-      expect(idsOf(asAdmin).indexOf(theirs.id)).toBeLessThan(
-        idsOf(asAdmin).indexOf(mine.id),
-      );
+      // Both projects, newest first.
+      expect(idsOf(asAdmin)).toEqual([theirs.id, mine.id]);
+      const asMemberFiltered = await send(
+        'get',
+        users.member,
+        `/reviews?reviewerId=${solo.id}&limit=100`,
+      ).expect(200);
+      expect(idsOf(asMemberFiltered)).toEqual([mine.id]);
       expect(asOutsider.body).toEqual({ data: [], next_cursor: null });
       await send('get', null, '/reviews').expect(401);
     });
@@ -695,13 +710,21 @@ describe('Tasks: reviews, create and read (e2e)', () => {
     });
 
     it('leaves out reviews of deleted tasks', async () => {
+      // Filtered to a reviewer only this test uses, so the check cannot pass
+      // just because the review fell off the first page.
+      const solo = await createUser('EMPLOYEE');
       const id = await makeTask();
-      const review = await seedReview(id, '2026-12-09T10:00:00Z');
+      const review = await seedReview(id, '2026-12-09T10:00:00Z', {
+        reviewerId: solo.id,
+      });
+      const path = `/reviews?reviewerId=${solo.id}&limit=100`;
+      const before = await send('get', users.admin, path).expect(200);
+      expect(before.body.data.map((r: { id: string }) => r.id)).toEqual([review.id]);
+
       await prisma.task.update({ where: { id }, data: { deletedAt: new Date() } });
 
-      const res = await send('get', users.admin, '/reviews?limit=100').expect(200);
-
-      expect(res.body.data.map((r: { id: string }) => r.id)).not.toContain(review.id);
+      const res = await send('get', users.admin, path).expect(200);
+      expect(res.body.data).toEqual([]);
     });
 
     it('pages through everything the caller can read exactly once', async () => {
