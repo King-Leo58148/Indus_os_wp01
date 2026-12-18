@@ -1,0 +1,23 @@
+$kind: "http-request"
+name: "Get Task"
+order: 300
+url: "{{baseUrl}}/tasks/{{taskId}}?include=recentActivity"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns the task with its recent activity', () => {
+        pm.expect(res.id).to.eql(pm.collectionVariables.get('taskId'));
+        pm.expect(res.recentActivity).to.be.an('array');
+        pm.expect(res).to.have.property('pendingApproval');
+      });
+
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"

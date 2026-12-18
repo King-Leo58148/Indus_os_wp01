@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Create Review Comment"
+order: 5000
+url: "{{baseUrl}}/reviews/{{reviewId}}/comments"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"body\": \"Naming looks fine; add a test for the empty case.\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('adds the comment to the review', () => {
+        pm.expect(res.reviewId).to.eql(pm.collectionVariables.get('reviewId'));
+        pm.expect(res.parentId).to.be.null;
+      });
+
+      if (res.id) { pm.collectionVariables.set('reviewCommentId', res.id); }
+    language: "text/javascript"

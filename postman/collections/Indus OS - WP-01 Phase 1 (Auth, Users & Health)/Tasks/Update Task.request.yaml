@@ -1,0 +1,28 @@
+$kind: "http-request"
+name: "Update Task"
+order: 400
+url: "{{baseUrl}}/tasks/{{taskId}}"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+  If-Match: "{{taskVersion}}"
+body:
+  type: "json"
+  content: "{\n  \"title\": \"Postman demo task (edited)\",\n  \"priority\": \"NORMAL\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('applies the change and bumps the version', () => {
+        pm.expect(res.title).to.eql('Postman demo task (edited)');
+        pm.expect(res.priority).to.eql('NORMAL');
+        pm.expect(res.version).to.eql(Number(pm.collectionVariables.get('taskVersion')) + 1);
+      });
+
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"

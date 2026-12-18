@@ -1,0 +1,31 @@
+$kind: "http-request"
+name: "Create Project"
+order: 1000
+url: "{{baseUrl}}/projects"
+method: "POST"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"name\": \"Postman demo project\",\n  \"key\": \"{{projectKey}}\",\n  \"description\": \"Created by the Postman collection\"\n}"
+scripts:
+  - type: "beforeRequest"
+    code: |-
+      pm.collectionVariables.set('projectKey', 'P' + Math.random().toString(36).slice(2, 8).toUpperCase());
+    language: "text/javascript"
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('creates the project with the sent key', () => {
+        pm.expect(res.key).to.eql(pm.collectionVariables.get('projectKey'));
+        pm.expect(res.name).to.eql('Postman demo project');
+        pm.expect(res).to.have.property('orgId');
+      });
+
+      if (res.id) { pm.collectionVariables.set('projectId', res.id); }
+      if (res.createdBy) { pm.collectionVariables.set('myUserId', res.createdBy); }
+    language: "text/javascript"

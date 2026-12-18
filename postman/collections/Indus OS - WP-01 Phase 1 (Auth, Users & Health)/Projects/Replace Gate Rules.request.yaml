@@ -1,0 +1,25 @@
+$kind: "http-request"
+name: "Replace Gate Rules"
+order: 6000
+url: "{{baseUrl}}/projects/{{projectId}}/gate-rules"
+method: "PUT"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: "{\n  \"rules\": [\n    {\n      \"taskTypeId\": \"{{taskTypeId}}\",\n      \"requiresQa\": false,\n      \"requiresReview\": true,\n      \"requiresApproval\": true,\n      \"approverUserId\": null,\n      \"approverRole\": null\n    }\n  ]\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('stores the rule for this task type', () => {
+        const rule = res.data.find((r) => r.taskTypeId === pm.collectionVariables.get('taskTypeId'));
+        pm.expect(rule.configured).to.eql(true);
+        pm.expect(rule.requiresQa).to.eql(false);
+        pm.expect(rule.requiresApproval).to.eql(true);
+      });
+    language: "text/javascript"

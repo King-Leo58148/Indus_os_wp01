@@ -1,0 +1,27 @@
+$kind: "http-request"
+name: "Change Task Reviewer"
+order: 700
+url: "{{baseUrl}}/tasks/{{taskId}}/reviewer"
+method: "PATCH"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+  Content-Type: "application/json"
+  If-Match: "{{taskVersion}}"
+body:
+  type: "json"
+  content: "{\n  \"reviewerId\": \"{{myUserId}}\",\n  \"reason\": \"Reviewing it myself\"\n}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('sets the reviewer', () => {
+        const task = res.task || res;
+        pm.expect(task.reviewerId).to.eql(pm.collectionVariables.get('myUserId'));
+      });
+
+      const v = res.version !== undefined ? res.version : (res.task ? res.task.version : undefined);
+      if (v !== undefined) { pm.collectionVariables.set('taskVersion', String(v)); }
+    language: "text/javascript"
