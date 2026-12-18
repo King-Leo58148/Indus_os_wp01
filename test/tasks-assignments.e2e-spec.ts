@@ -153,6 +153,12 @@ describe('Tasks: assignments with history (e2e)', () => {
   const taskRow = (id: string) => prisma.task.findUniqueOrThrow({ where: { id } });
   const eventsOf = (id: string) =>
     prisma.activityEvent.findMany({ where: { entityId: id }, orderBy: { id: 'asc' } });
+  // Notices Developer 1's subscriber wrote for the task.assigned events of a task.
+  const noticesOf = (taskId: string) =>
+    prisma.notification.findMany({
+      where: { referenceEntity: 'task.assigned', referenceId: taskId },
+      orderBy: { createdAt: 'asc' },
+    });
   const auditOf = (id: string) =>
     prisma.auditEvent.findMany({
       where: { affectedEntity: 'tasks', affectedRecordId: id },
@@ -454,6 +460,115 @@ describe('Tasks: assignments with history (e2e)', () => {
         },
       ).expect(409);
       expect(await rowsOf(id)).toHaveLength(0);
+    });
+  });
+
+  describe('task.assigned event: one notice to the new assignee', () => {
+    const createTask = (
+      user: TestUser,
+      extra: object,
+      headers: Record<string, string> = {},
+    ) =>
+      send(
+        'post',
+        user,
+        '/tasks',
+        { projectId, listId, taskTypeId: featureType, title: 'Notify', ...extra },
+        headers,
+      );
+
+    it('POST /assignments notifies the new assignee once, keyed by the history row', async () => {
+      const id = await makeTask();
+      const res = await assign(users.member, id, toPeer()).expect(201);
+
+      const notices = await noticesOf(id);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toMatchObject({
+        recipientUserId: users.peer.id,
+        category: 'TASK_ASSIGNED',
+        idempotencyKey: `task.assigned:${res.body.id}`,
+      });
+    });
+
+    it('task create with an assignee notifies them once; without one, nobody', async () => {
+      const res = await createTask(users.member, { assigneeId: users.peer.id }).expect(
+        201,
+      );
+      const notices = await noticesOf(res.body.id);
+      expect(notices.map((n) => n.recipientUserId)).toEqual([users.peer.id]);
+
+      const none = await createTask(users.member, {}).expect(201);
+      expect(await noticesOf(none.body.id)).toHaveLength(0);
+    });
+
+    it('a create retried with the same Idempotency-Key does not notify twice', async () => {
+      const headers = { 'Idempotency-Key': randomUUID() };
+      const body = { assigneeId: users.peer.id };
+      const first = await createTask(users.member, body, headers).expect(201);
+      const again = await createTask(users.member, body, headers).expect(201);
+      expect(again.body.id).toBe(first.body.id);
+      expect(await noticesOf(first.body.id)).toHaveLength(1);
+    });
+
+    it('PATCH notifies each new assignee once, and nobody when the assignee is removed or kept', async () => {
+      const id = await makeTask();
+      const patch = (body: object, version: number) =>
+        send('patch', users.member, `/tasks/${id}`, body, {
+          'If-Match': String(version),
+        }).expect(200);
+
+      await patch({ assigneeId: users.peer.id }, 1);
+      await patch({ title: 'Other field' }, 2);
+      await patch({ assigneeId: null }, 3);
+      await patch({ assigneeId: users.projectAdmin.id }, 4);
+
+      const notices = await noticesOf(id);
+      expect(notices.map((n) => n.recipientUserId)).toEqual([
+        users.peer.id,
+        users.projectAdmin.id,
+      ]);
+      const rows = await rowsOf(id);
+      expect(notices.map((n) => n.idempotencyKey)).toEqual([
+        `task.assigned:${rows[0].id}`,
+        `task.assigned:${rows[2].id}`,
+      ]);
+    });
+
+    it('a refused or lost change notifies nobody', async () => {
+      const id = await makeTask();
+      await assign(users.member, id, { assigneeId: users.peer.id }).expect(422);
+      await assign(users.member, id, toPeer(), { 'If-Match': '7' }).expect(409);
+      await assign(users.member, id, {
+        assigneeId: users.projectViewer.id,
+        reason,
+      }).expect(400);
+      await send(
+        'patch',
+        users.member,
+        `/tasks/${id}`,
+        { assigneeId: users.peer.id },
+        { 'If-Match': '9' },
+      ).expect(409);
+      expect(await noticesOf(id)).toHaveLength(0);
+
+      const raced = await makeTask();
+      const results = await Promise.all([
+        assign(users.member, raced, toPeer()),
+        assign(users.manager, raced, { assigneeId: users.projectAdmin.id, reason }),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(await noticesOf(raced)).toHaveLength(1);
+    });
+
+    it('self-assignment sends no notice (Developer 1s subscriber skips actor = recipient)', async () => {
+      // Decision (18 Dec 2026): task.assigned is always emitted, even when the
+      // assignee is the actor (the unit tests check the emit). Whether the
+      // actor is then notified is Developer 1's decision: since #59 the
+      // subscriber skips a notice whose recipient is the actor.
+      const id = await makeTask({ assigneeId: null });
+      await assign(users.member, id, { assigneeId: users.member.id, reason }).expect(201);
+      expect(await rowsOf(id)).toHaveLength(1);
+      expect(await noticesOf(id)).toHaveLength(0);
     });
   });
 

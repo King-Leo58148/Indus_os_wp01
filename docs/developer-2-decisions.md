@@ -485,7 +485,7 @@ Built as in the lead's PDF (the user, 18 Dec 2026: the PDF wins over the API fil
 - `GET /tasks/{id}/assignments`: the history, newest first, cursor pages (`limit`, `cursor`, `next_cursor`). Needs `task.read`.
 - The history row is written in the same transaction as the change, by task create (when an assignee is given), PATCH (when `assigneeId` really changes) and the POST route.
 - Activity event `task.assigned` (metadata: reason, assignment id) and audit `TASK_ASSIGNED` for the POST route. PATCH still writes `task.updated`.
-- No notification and no `task.assigned` domain event yet. Two reasons: the team split gives assignment notification call sites to Developer 1, and Developer 1's event subscriber (`notifications-event.subscriber.ts`) sends a domain event's notice to `event.actorId`, so emitting `task.assigned` would notify the person who assigned the task, not the new assignee. For Developer 1.
+- **SUPERSEDED** (PR A, 18 Dec 2026; see "task.assigned domain event" at the end): No notification and no `task.assigned` domain event yet. Two reasons: the team split gives assignment notification call sites to Developer 1, and Developer 1's event subscriber (`notifications-event.subscriber.ts`) sends a domain event's notice to `event.actorId`, so emitting `task.assigned` would notify the person who assigned the task, not the new assignee. For Developer 1.
 - E2E teardowns now delete `task_assignments` rows before tasks (12 suites), because of the RESTRICT foreign key. No application code hard-deletes tasks.
 
 ## Approval responses: updatedAt (recorded 18 Dec 2026)
@@ -505,4 +505,27 @@ The lead's PDF asks that retryable POSTs take an `Idempotency-Key` or have a nat
 - `main` PR #51 (shared error filter, not my change) replaced the envelope with problem+json: `{type: "about:blank", title, status, detail, instance, error, message, timestamp}`, `Content-Type: application/problem+json`. `success`, `statusCode` and `path` are gone. The business code stays in `error` (`version_conflict`, `approval_required`, ...), and `message` mirrors `detail`.
 - This matches document 03 and the API file, so the Q20 default "current error format" no longer applies to errors. Merged into `feature/tasks-remaining` with `main`; the task e2e suites pass with it (they read `error` and the status code).
 - Status codes are unchanged (400, 403, 404, 409, 422, 428).
+
+## task.assigned domain event (PR A, 18 Dec 2026)
+
+Developer 1's #55 changed the subscriber to notify the person named in the payload, not the actor. Developer 1 agreed the payload field names. Decided by me (18 Dec 2026):
+- `task.assigned` is emitted by task create (when there is an assignee), `PATCH /tasks/{id}` (when the assignee really changes to a user) and `POST /tasks/{id}/assignments`. Clearing the assignee (`assigneeId: null`) emits nothing.
+- Envelope: `recordId` = task id; `actorId` = the person who assigned; `orgId` = the task's organisation; `schemaVersion` `1.0`. Payload: `taskId`, `assigneeId`, `previousAssigneeId`, `assignmentId`, `via` (`create`, `update`, `assignment`).
+- `idempotencyKey` = `task.assigned:<assignmentId>` (the history row), so the same assignment always has the same key. The bus and the unique `notifications.idempotency_key` drop a second copy. A request replayed with the same `Idempotency-Key` returns the stored response before any emit.
+- Emitted after commit and after the audit entry, best effort, like `task.cancelled` and `task.reopened`: a failure is logged and the change stands. A crash between the commit and the emit loses the event (no outbox; open gap, the lead's PDF asks for one).
+- Always emitted, even when the assignee is the actor. Whether the subscriber then notifies the actor is Developer 1's decision (today it does; an e2e test records this).
+- There was no direct assignment notice before, so nothing is removed. The notice text and category (`TASK_ASSIGNED`) come from Developer 1's map. `WEBHOOK_EVENT_NAMES` already lists `task.assigned`, so registered webhooks for it now receive deliveries.
+- Cancel and reopen keep their random keys (not changed, on purpose).
+
+**SUPERSEDED** (built in PR B, see the next section): Waiting (PR B, not built until I say so): `approval.requested` and `approval.decided`, and removing the direct approval notices. Condition: Developer 1's subscriber text must first include the task title, the due date and the decision outcome, and link to the approval. PR B payloads must carry `decision`, `dueAt`, `approvalId` and `taskTitle`; `recordId` = task id.
+
+## approval.requested and approval.decided events (PR B, 18 Dec 2026)
+
+Built after Developer 1's #59 made the notice text show the task title, the due date and the outcome, and link to the approval. Checked before coding: the subscriber reads `taskTitle` (a string), `dueAt` (an ISO string; left out if missing or invalid), `decision` (`APPROVED`, `REJECTED`, `CHANGES_REQUESTED`, exactly the `TaskApprovalOutcome` values), `approvalId`, `approverId` and `requestedBy`. What I send matches.
+- `approval.requested`: emitted by `afterRequest`, so by both `POST /tasks/{id}/approvals` and the review hand-off. Payload: `taskId`, `taskTitle`, `approvalId`, `approverId`, `requestedBy`, `dueAt`. `actorId` = the requester (the reviewer, in a hand-off).
+- `approval.decided`: emitted by `POST /approvals/{id}/decisions`. Same payload plus `decision`, `decidedBy` and `override`. `actorId` = whoever decided (an admin, for an override).
+- `recordId` = task id; keys `approval.requested:<approvalId>` and `approval.decided:<approvalId>` (an approval is decided once). After commit and after the audit entry, best effort, like the other task events (a crash in between loses the event; no outbox).
+- The direct notices for these two actions are removed, so each action gives one notice. The approval-cancel notice and the gate-skip notices are unchanged (direct, no event).
+- Changes users will see, from Developer 1's map: the decided notice's category is now `APPROVAL_DECIDED` (was `PROJECT_UPDATE`, so muting `PROJECT_UPDATE` no longer hides it); the notice links to `referenceEntity: 'approval'` (singular), while the cancel notice still uses `'approvals'`; each event notice also writes a `NOTIFICATION_CREATED` audit row.
+- Note for Developer 1: if `approverId` or `requestedBy` were missing, the subscriber would fall back to the actor (for example, the requester would be told that the task "needs your approval"). My code always sends both, and a contract test checks it.
 
