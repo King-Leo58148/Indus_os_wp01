@@ -1,0 +1,30 @@
+$kind: "http-request"
+name: "Get Approval Bottlenecks Report"
+order: 3000
+url: "{{baseUrl}}/reports/approval-bottlenecks"
+method: "GET"
+headers:
+  Authorization: "Bearer {{accessToken}}"
+scripts:
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+
+      const res = pm.response.json();
+
+      pm.test('returns raw approval counts per project', () => {
+        pm.expect(res).to.be.an('array');
+        for (const row of res) {
+          pm.expect(row).to.have.all.keys(
+            'projectId', 'projectName', 'pendingApprovals',
+            'overduePendingApprovals', 'approvedCount', 'rejectedCount',
+            'changesRequestedCount', 'cancelledCount', 'totalApprovals',
+          );
+          pm.expect(row.totalApprovals).to.eql(
+            row.pendingApprovals + row.approvedCount + row.rejectedCount
+              + row.changesRequestedCount + row.cancelledCount,
+          );
+          pm.expect(row.pendingApprovals).to.be.at.least(row.overduePendingApprovals);
+        }
+      });
+    language: "text/javascript"

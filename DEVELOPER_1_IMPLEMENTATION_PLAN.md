@@ -45,6 +45,39 @@ owning Dev 1 code** — the leadership document assigns organisation
 structure (divisions/departments/teams) to Dev 2, not Dev 1; see the
 ownership table in §3 below, which has never listed `departments` either.
 
+**2026-12-18 update, from reading the full detailed implementation plan
+PDF (not just a summary of it):**
+- `/reports/approval-bottlenecks` is now built (raw per-project approval
+  counts by outcome) — Dev 2's `TaskApprovalRequest` table now exists in
+  `main`, which was the only blocker. `/reports/qa-pass-rate` stays
+  unbuilt: no QA/defect table exists anywhere in the schema (Dev 3).
+- The leadership doc's event-flow table (its §5) settles a real
+  ownership question: `task.assigned`/`task.submitted`/`task.reviewed`/
+  `approval.requested`/`approval.decided` are all **produced by Dev 2,
+  consumed by Dev 1 for notification + audit**. The first three are
+  already wired in `EVENT_NOTIFICATION_MAP`
+  (`src/notifications/notifications-event.subscriber.ts`); the approval
+  pair can't be wired yet because `approval.requested`/`approval.decided`
+  aren't in `DomainEventName` yet — that's Dev 2's contracts PR to add,
+  and the subscriber entries are Dev 1's to add right after. This is a
+  real, scoped, currently-blocked (not stuck) piece of Dev 1 work — not
+  the same thing as task history/acceptance criteria/change requests,
+  which remain Dev 2's per the ownership table (§3) regardless of any
+  informal chat-based split that was never written into a governing
+  document.
+- **Resolved 2026-12-18:** the leadership doc's API conventions (its §4)
+  state outright that the Indus PM REST specification uses RFC 7807
+  `problem+json` for errors. This codebase used a plain envelope
+  (`{success, statusCode, error, message, path, timestamp}`) instead
+  since early in the build, despite the spec requiring problem+json from
+  the start — not a decision anyone had actually made either way.
+  `GlobalExceptionFilter` now emits `application/problem+json`
+  (`type`/`title`/`status`/`detail`/`instance`, plus `error`/`message`
+  kept as extension members for existing callers — see README). Jerry
+  confirmed to proceed directly from the written spec rather than wait
+  on a separate Technical Lead sign-off for a requirement the governing
+  document already states plainly.
+
 ---
 
 ## 1. Independence & Decoupling Strategy
@@ -86,7 +119,7 @@ To build, migrate, and test your domain completely independently—while allowin
   - PostgreSQL connectivity + centralized ORM migration setup.
   - Global `ValidationPipe` (DTO validation), global exception filter (predictable error envelope), and Swagger/OpenAPI (`/api/docs`).
   - Environment config validation (no secrets committed) + base `/health` endpoint.
-  - Typed `IEventBus` & event contracts (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `document.approved`, `github.pull_request.updated`) including `recordId`, `actorId`, `timestamp`, `correlationId`, and idempotency keys.
+  - Typed `IEventBus` & event contracts (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) including `recordId`, `actorId`, `timestamp`, `correlationId`, `idempotencyKey`, `orgId` and `schemaVersion` — matches the leadership plan's event-envelope minimum (its §5: `event_id`/`event_type`/`occurred_at`/`actor_id`/org-scope/`entity_id`/`correlation_id`/`schema_version`), camelCase per this codebase's JSON convention rather than its snake_case wording. `approval.requested`/`approval.decided` and `task.assigned`'s own reviewer-change variant aren't in the list yet — pending Dev 2's contracts PR.
 - **Phase Gate:**
   - Fresh checkout boots with documented commands; migrations run on an empty database; `/health` and `/api/docs` are accessible; `contracts/` is merged to the shared integration branch.
 
