@@ -399,3 +399,12 @@ Built to the lead's requirements (`workflow.gate.skip`, mandatory reason, immuta
 - Storage: the skip is only an activity event `task.gate_skipped` (metadata: gate, reason, status at the time). No new table and no migration. It is never changed or deleted (no route; activity events are append-only). The task row is locked while the skip is written, so a transition or approval request on the same task sees it.
 - Effect: the skip never moves the task. The gates treat it as met when it is newer than the latest review of that kind (QA, or any other review for REVIEW), or newer than the latest approval request (APPROVAL). A newer review or approval request brings the gate back. With approval skipped, Done is allowed from In Review or QA (the transition table) once the other gates pass.
 - Audit `GATE_SKIPPED` (with the activity event id). Notices (PROJECT_UPDATE) to the assignee, reviewer and creator, never the actor.
+
+## PR 2.3: delete (18 Dec 2026)
+
+`PATCH /tasks/{id}` was already built (earlier PR 2.3 work). This adds `DELETE /tasks/{id}`, per document 03 and the API file:
+- Soft delete only (sets `deleted_at`, bumps `version`); answers 204. Needs `task.delete` (admin, manager, project admin; matrix section 3). Members get 403, even for their own assigned task.
+- `If-Match` is required: 428 when missing, 409 `version_conflict` when stale (as for PATCH).
+- Refused with 409 `open_subtasks` while the task has a subtask that is not deleted and not in a done or closed status (the lead, 18 Dec 2026). The check runs after the version-checked write has locked the task row, in the same transaction. PR 4.1 must lock the parent row when it creates a subtask, so the two cannot race.
+- Activity `task.deleted` and audit `TASK_DELETED`. A deleted task answers 404 everywhere, its reviews and approvals included. Reviews and approval requests are kept (append-only), not cancelled.
+- OPEN (for the lead): `PATCH` lets anyone with `task.update` change `taskTypeId`, which changes which gates apply (for example Feature to Task drops the QA gate). Not changed here; options are to restrict type changes to leads or to refuse them once the task has left Not Started.

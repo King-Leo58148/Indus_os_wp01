@@ -35,6 +35,7 @@ function setup() {
       findUniqueOrThrow: jest
         .fn()
         .mockResolvedValue({ ...stored, title: 'New title', version: 4 }),
+      count: jest.fn().mockResolvedValue(0),
     },
     activityEvent: { create: jest.fn() },
   };
@@ -400,6 +401,82 @@ describe('TaskUpdatesService.update', () => {
     ).resolves.toMatchObject({
       version: 4,
     });
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+});
+
+describe('TaskUpdatesService.remove', () => {
+  it('soft deletes with a version check, then writes activity and audit', async () => {
+    const { service, tx, access, audit } = setup();
+
+    await service.remove(user, 'task-1', { ...opts, sourceIp: 'ip' });
+
+    expect(access.assertCan).toHaveBeenCalledWith(user, 'project-1', 'task.delete');
+    expect(tx.task.updateMany).toHaveBeenCalledWith({
+      where: { id: 'task-1', version: 3, deletedAt: null },
+      data: { deletedAt: expect.any(Date), version: { increment: 1 } },
+    });
+    expect(tx.task.count).toHaveBeenCalledWith({
+      where: {
+        parentTaskId: 'task-1',
+        deletedAt: null,
+        status: { category: { notIn: ['DONE', 'CLOSED'] } },
+      },
+    });
+    expect(tx.activityEvent.create.mock.calls[0][0].data).toMatchObject({
+      eventType: 'task.deleted',
+      beforeJson: { deletedAt: null, version: 3 },
+    });
+    expect(audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({ actionType: 'TASK_DELETED', sourceIp: 'ip' }),
+    );
+  });
+
+  it('answers 409 open_subtasks and writes no history while a subtask is open', async () => {
+    const { service, tx, audit } = setup();
+    tx.task.count.mockResolvedValue(2);
+
+    let error: HttpException | undefined;
+    await service.remove(user, 'task-1', opts).catch((e) => (error = e));
+
+    expect(error?.getStatus()).toBe(409);
+    expect(JSON.stringify(error?.getResponse())).toContain('open_subtasks');
+    expect(tx.activityEvent.create).not.toHaveBeenCalled();
+    expect(audit.write).not.toHaveBeenCalled();
+  });
+
+  it('answers 428 without If-Match and 409 for a stale one, before writing', async () => {
+    const { service, prisma } = setup();
+
+    expect(await statusOf(service.remove(user, 'task-1', {}))).toBe(428);
+    expect(await statusOf(service.remove(user, 'task-1', { ifMatch: '2' }))).toBe(409);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the task changed between the read and the write', async () => {
+    const { service, tx } = setup();
+    tx.task.updateMany.mockResolvedValue({ count: 0 });
+
+    expect(await statusOf(service.remove(user, 'task-1', opts))).toBe(409);
+    expect(tx.activityEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a missing or deleted task, and 403 without task.delete', async () => {
+    const { service, prisma, access } = setup();
+    access.assertCan.mockRejectedValue(new ForbiddenException());
+    expect(await statusOf(service.remove(user, 'task-1', opts))).toBe(403);
+
+    prisma.task.findFirst.mockResolvedValue(null);
+    expect(await statusOf(service.remove(user, 'task-1', opts))).toBe(404);
+  });
+
+  it('still succeeds when the audit write fails', async () => {
+    const { service, audit } = setup();
+    audit.write.mockRejectedValue(new Error('down'));
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+
+    await expect(service.remove(user, 'task-1', opts)).resolves.toBeUndefined();
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
   });

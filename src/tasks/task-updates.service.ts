@@ -6,7 +6,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, TaskPriority } from '@prisma/client';
+import { Prisma, StatusCategory, TaskPriority } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
@@ -14,7 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { TaskResponseDto, UpdateTaskDto } from './dto/tasks.dto';
-import { parseIfMatch, staleVersion } from './task-concurrency';
+import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
 import { toResponse } from './task.mapper';
 
 export interface UpdateOptions {
@@ -133,6 +133,86 @@ export class TaskUpdatesService {
 
     await this.audit(user, taskId, before, after, sourceIp);
     return updated;
+  }
+
+  /**
+   * Soft delete (needs task.delete: admin, manager, project admin). Refused
+   * while the task has an open subtask (the lead, 18 Dec 2026): one that is
+   * not deleted and not in a done or closed status.
+   */
+  async remove(
+    user: AuthenticatedUser,
+    taskId: string,
+    { ifMatch, sourceIp }: UpdateOptions = {},
+  ): Promise<void> {
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, deletedAt: null, project: { deletedAt: null } },
+    });
+    if (!task) {
+      throw new NotFoundException('Task not found');
+    }
+    await this.access.assertCan(user, task.projectId, 'task.delete');
+    const version = parseIfMatch(ifMatch);
+    if (task.version !== version) {
+      throw staleVersion(task.version);
+    }
+
+    const deletedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      // The version-checked write locks the task row first, so the subtask
+      // check below cannot race another change to this task.
+      const changed = await tx.task.updateMany({
+        where: { id: taskId, version, deletedAt: null },
+        data: { deletedAt, version: { increment: 1 } },
+      });
+      if (changed.count !== 1) {
+        throw staleVersion();
+      }
+      const open = await tx.task.count({
+        where: {
+          parentTaskId: taskId,
+          deletedAt: null,
+          status: { category: { notIn: [StatusCategory.DONE, StatusCategory.CLOSED] } },
+        },
+      });
+      if (open > 0) {
+        throw conflict(
+          'open_subtasks',
+          `The task has ${open} open subtask${open === 1 ? '' : 's'}: finish, cancel or delete them first`,
+        );
+      }
+      await tx.activityEvent.create({
+        data: {
+          orgId: task.orgId,
+          entityType: 'task',
+          entityId: taskId,
+          actorId: user.userId,
+          eventType: 'task.deleted',
+          beforeJson: { deletedAt: null, version },
+          afterJson: { deletedAt: deletedAt.toISOString(), version: version + 1 },
+        },
+      });
+    });
+
+    try {
+      await this.auditWriter.write({
+        actorId: user.userId,
+        actionType: 'TASK_DELETED',
+        affectedEntity: 'tasks',
+        affectedRecordId: taskId,
+        previousValue: { deletedAt: null, version },
+        newValue: { deletedAt: deletedAt.toISOString(), version: version + 1 },
+        sourceIp,
+        sessionId: user.sessionId,
+        result: 'SUCCESS',
+        correlationId: randomUUID(),
+      });
+    } catch (err) {
+      this.logger.error(
+        `Audit write failed for the deletion of task ${taskId}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
   }
 
   /** The fields the caller sent, leaving out the ones refused above. */
