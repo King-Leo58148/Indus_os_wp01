@@ -46,7 +46,12 @@ export type DomainEventName =
   | 'task.reopened'
   | 'task.cancelled'
   | 'document.approved'
-  | 'github.pull_request.updated';
+  | 'github.pull_request.updated'
+  /** Added ahead of Dev 2's contracts PR, per his and Dev 1's agreed
+   * event-flow — see EVENT_NOTIFICATION_MAP's recipientUserId for the
+   * payload field each one is expected to carry. */
+  | 'approval.requested'
+  | 'approval.decided';
 
 export interface DomainEvent<TPayload = Record<string, unknown>> {
   eventName: DomainEventName;
