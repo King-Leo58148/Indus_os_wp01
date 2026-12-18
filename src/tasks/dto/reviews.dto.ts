@@ -105,7 +105,7 @@ export class CompleteReviewDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'Hand-off: with a passing outcome and approvalDueAt, asks this manager for final approval and moves the task to Awaiting Approval. The task must be in review.',
+      'Hand-off: with a passing outcome and approvalDueAt, asks this manager for final approval and moves the task to Awaiting Approval. The task must be in review or QA, and pass the QA and review gates (409 qa_required, review_required).',
   })
   @IsOptional()
   @IsUUID()

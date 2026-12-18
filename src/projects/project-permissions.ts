@@ -69,6 +69,8 @@ export const PERMISSIONS = [
   ['workflow.update', EDIT, MANAGERS],
   ['workflow.delete', DELETE, ADMIN_ONLY],
   ['workflow.transition.manage', ADMIN, MANAGERS],
+  ['gate_rule.read', VIEW, EVERYONE],
+  ['gate_rule.manage', ADMIN, MANAGERS],
   ['criteria.read', VIEW, EVERYONE],
   ['criteria.create', CREATE, WRITERS],
   ['criteria.update', EDIT, WRITERS],

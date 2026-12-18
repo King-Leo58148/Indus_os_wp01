@@ -62,3 +62,24 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - NOT built: `gate_rules` and any per-type gate, because Q19 has no recorded default. Skipped and recorded for the lead.
 - Checks (throwaway Postgres `localhost:55432`, database `indus_p73`, after merging main): lint, format, typecheck, build clean; unit 521; e2e 580 (13 suites; 7 new transition cases).
 - Defaults: decisions file, "PR 7.3".
+
+## PR 7.3 merged; snapshot 2 (18 Dec 2026)
+
+- PR #32 (7.3) merged into `feature/tasks-remaining` at `6f8642b`, CI green. Main had already been merged in (`f3cf07a`, no diff against main in the shared files).
+- `snapshot/tasks-for-main-2` pushed from `6f8642b`; draft PR #33 to `main` opened (not merged). Checks on it: migrations from empty and at main with schema diff 0; lint, format, typecheck, build clean; unit 521; e2e 580; CI green.
+
+## PR 6.3: gate rules and the QA gate (18 Dec 2026)
+
+- Branch `feature/tasks-6.3-gate-rules`, from `feature/tasks-remaining` at `6f8642b`. Target: `feature/tasks-remaining`. Briefly stopped for disk space (336 MB free); resumed after the user freed space.
+- Migration `20261218140000_add_gate_rules` (additive; RESTRICT foreign keys; timestamptz):
+  ```sql
+  CREATE TABLE "gate_rules" ("id" UUID NOT NULL, "project_id" UUID NOT NULL, "task_type_id" UUID NOT NULL, "requires_qa" BOOLEAN NOT NULL DEFAULT false, "requires_review" BOOLEAN NOT NULL DEFAULT false, "requires_approval" BOOLEAN NOT NULL DEFAULT false, "approver_user_id" UUID, "approver_role" TEXT, "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updated_at" TIMESTAMPTZ(6) NOT NULL, CONSTRAINT "gate_rules_pkey" PRIMARY KEY ("id"));
+  CREATE UNIQUE INDEX "gate_rules_project_id_task_type_id_key" ON "gate_rules"("project_id", "task_type_id");
+  ALTER TABLE "gate_rules" ADD CONSTRAINT "gate_rules_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  ALTER TABLE "gate_rules" ADD CONSTRAINT "gate_rules_task_type_id_fkey" FOREIGN KEY ("task_type_id") REFERENCES "task_types"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  ```
+  Rollback: `DROP TABLE "gate_rules";` and delete its `_prisma_migrations` row.
+- Routes: `GET`/`PUT /projects/{id}/gate-rules`. Gates on the hand-off and on Done; approver from the gate rule. Defaults and rules: decisions file, "PR 6.3"; the lead's confirmed decisions are recorded there too.
+- Existing e2e tests updated, not weakened: hand-off and Done tests on Feature tasks now add the passed QA and technical reviews the gates require; the seed test expects four types; one message now names the role (`MANAGER role`).
+- Checks (throwaway Postgres `localhost:55432`, databases `indus_g1` empty and `indus_g1m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 564; e2e 612 (14 suites; new suite `tasks-gate-rules`). Mutation: removing the QA check fails 3 unit tests.
+- Open: the minimum fields of Developer 3's QA event (not in the lead's message).

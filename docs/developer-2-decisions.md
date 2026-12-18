@@ -363,3 +363,28 @@ Temporary defaults:
 - Completing a task now stamps `completed_at` (reopen already cleared it).
 - Entering Awaiting Approval still happens only through a passed review (PR 7.1), not through `/transitions` (W2 is met by the hand-off). Gate skip (7.4) is not mine now.
 - Not in the API file: the Done gate rule above.
+
+## Confirmed by the technical lead (18 Dec 2026)
+
+These replace the earlier gaps and temporary defaults where they overlap.
+
+- Statuses: Not Started, In Progress, In Review, QA, Awaiting Approval, Done, Cancelled (Q17: "Awaiting Approval" is the name). Task types: Feature, Bug, Task, Release (Q19). QA is required by default for Feature, Bug and Release, not Task, and is configurable per project in `gate_rules`. Valid transitions are enforced.
+- Approvers follow a configurable approval-authority matrix. For now `gate_rules` (`approver_user_id` or `approver_role`, per project and task type). A sub-team is an organisational team, not a project (answers G-A); resolving approvers by team waits for the organisation work.
+- Escalation: a configurable chain, each escalation recorded. Still deferred (needs a scheduler and reporting lines); notification only.
+- Scope: the core flow only, plus assignments with history. No organisation, HR or full projects modules.
+- QA gate (6.3): a missing or undefined QA result is never a pass. The gate accepts a passed QA review record, which Developer 3's event will create later. The event schema is not final. OPEN: the lead's minimum fields for that event were not included in the message; to be supplied.
+- Gate skip (7.4): needs `workflow.gate.skip`, a mandatory reason, an immutable activity event and notifications. Never through a direct status change.
+- Delete: soft delete only; blocked while a task has open subtasks (answers N11 in part; subtask depth stays open).
+- Division names must be configurable, never hardcoded.
+
+## PR 6.3: gate rules and the QA gate (18 Dec 2026)
+
+- Migration `20261218140000_add_gate_rules`: table `gate_rules` as document 02 (project, task type, `requires_qa`, `requires_review`, `requires_approval`, `approver_user_id`, `approver_role`, unique per project and type), plus `created_at`/`updated_at`. Deviations: RESTRICT foreign keys instead of CASCADE on the project (as in the other task tables); no foreign key from `approver_user_id` to users (as elsewhere in the task tables).
+- `GET /projects/{id}/gate-rules` (`gate_rule.read`, everyone in the project) returns the effective rule for every task type of the organisation, with `configured: false` for defaults. `PUT /projects/{id}/gate-rules` (`gate_rule.manage`: admin and manager, not project admins, matrix OQ-1) replaces every rule of the project in one transaction; audited `GATE_RULES_REPLACED`, activity `project.gate_rules_replaced`. Validation: one rule per type, the type must belong to the organisation, not both approver fields, a named approver must be a project member and not a viewer, an approver role must exist (all 400).
+- Defaults for a project and type with no rule (temporary where the lead did not decide): QA for Feature, Bug and Release (confirmed); review and approval for every type (temporary; keeps the earlier behaviour). A task with no type, or an unknown type, needs every gate (N6). The QA defaults are matched on the type code (`feature`, `bug`, `release`) in one list in `gates.service.ts`; projects change them with a gate rule.
+- What counts as passed: the latest non-cancelled review of the kind (QA, or any other type for the review gate), when it is PASSED or PASSED_WITH_NOTES. Missing, pending, failed or cancelled is never a pass, and a newer failed review outweighs an older pass (Q22 default).
+- Where the gates apply, inside the transaction that moves the task: (1) the hand-off into Awaiting Approval (PRD FR-6.4) needs QA and review when required, refused with 409 `qa_required` or `review_required`; (2) Done needs the approval (when required: only from Awaiting Approval with the latest request APPROVED, else 409 `approval_required`), QA and review (when required). With `requires_approval` false, Done is allowed from In Review or QA (the transition table) once the other gates pass.
+- The hand-off now also works from the QA status (completing a QA review), so QA-gated tasks can reach Awaiting Approval.
+- The approver: a gate rule's `approver_user_id` must be the approver (422 for anyone else; that person needs no particular role); else the approver must hold the rule's `approver_role`, else MANAGER (G-A default). The requester, assignee and reviewer are still refused first (422), even when the rule names them.
+- The seed adds the Bug and Task types.
+- New permission codes in `project-permissions.ts`: `gate_rule.read` (everyone), `gate_rule.manage` (admin, manager), per matrix section 3.

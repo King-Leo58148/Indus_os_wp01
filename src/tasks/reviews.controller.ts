@@ -126,7 +126,7 @@ export class ReviewsController {
   @ApiOperation({
     summary: 'Record the outcome of a review (review.complete)',
     description:
-      'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. With a passing outcome plus approverId and approvalDueAt, it also asks that manager for final approval and moves the task to Awaiting Approval (the task must be in review). Otherwise only the outcome is recorded.',
+      'Only the named reviewer, or an admin (audited as an override). A decided or cancelled review cannot change. With a passing outcome plus approverId and approvalDueAt, it also asks that manager for final approval and moves the task to Awaiting Approval (the task must be in review or QA and pass the QA and review gates: 409 qa_required, review_required). Otherwise only the outcome is recorded.',
   })
   @ApiOkResponse({ type: CompleteReviewResultDto })
   @ApiBadRequestResponse({ description: 'Invalid outcome or a missing summary' })

@@ -15,6 +15,7 @@ import { CONTRACTS_TOKENS } from '../contracts/tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
+import { GatesService } from './gates.service';
 import { ApprovalsService } from './approvals.service';
 import { conflict } from './task-concurrency';
 import { decodeCursor, encodeCursor } from './cursor';
@@ -57,6 +58,7 @@ export class ReviewActionsService {
     @Inject(CONTRACTS_TOKENS.NOTIFICATION_PUBLISHER)
     private readonly notifications: INotificationPublisher,
     private readonly approvals: ApprovalsService,
+    private readonly gates: GatesService,
   ) {}
 
   /**
@@ -113,6 +115,8 @@ export class ReviewActionsService {
       // The hand-off is part of this transaction: the outcome, the approval
       // request and the move to Awaiting Approval are saved together or not at all.
       if (handOff) {
+        // The gates see this review's outcome, as it is saved above (PR 6.3).
+        await this.gates.assertReadyForApproval(tx, review.task);
         approval = await this.approvals.handOff(tx, {
           task: review.task,
           requestedBy: user.userId,
@@ -364,10 +368,10 @@ export class ReviewActionsService {
       throw new ForbiddenException('Missing approval.request.create in this project');
     }
     const { task } = review;
-    if (!task.status.isReview) {
+    if (!task.status.isReview && !task.status.isQa) {
       throw conflict(
         'approval_not_allowed',
-        'A task can be handed to an approver only while it is in review',
+        'A task can be handed to an approver only while it is in review or QA',
       );
     }
     const target = await this.prisma.status.findFirst({

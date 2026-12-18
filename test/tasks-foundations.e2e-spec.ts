@@ -48,7 +48,7 @@ describe('Tasks foundations (e2e)', () => {
     await prisma.$disconnect();
   });
 
-  it('seeds one organization with the Feature and Release types', async () => {
+  it('seeds one organization with the Feature, Bug, Task and Release types', async () => {
     expect(await prisma.organization.count({ where: { slug: ORGANIZATION.slug } })).toBe(
       1,
     );
@@ -56,7 +56,7 @@ describe('Tasks foundations (e2e)', () => {
       where: { orgId },
       orderBy: { code: 'asc' },
     });
-    expect(types.map((t) => t.name)).toEqual(['Feature', 'Release']);
+    expect(types.map((t) => t.name)).toEqual(['Bug', 'Feature', 'Release', 'Task']);
   });
 
   it('treats the organization slug as case-insensitive', async () => {

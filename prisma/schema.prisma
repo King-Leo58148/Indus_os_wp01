@@ -519,6 +519,7 @@ model Project {
   members      ProjectMember[]
   taskLists    TaskList[]
   tasks        Task[]
+  gateRules    GateRule[]
 
   @@unique([orgId, key])
   @@map("projects")
@@ -560,6 +561,7 @@ model TaskType {
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
   workflows    Workflow[]
   tasks        Task[]
+  gateRules    GateRule[]
 
   @@unique([orgId, code])
   @@map("task_types")
@@ -841,4 +843,28 @@ model TaskApprovalDecision {
 
   @@index([approvalId, decidedAt])
   @@map("approval_decisions")
+}
+
+// Gate rules (PR 6.3, document 02): which gates a task type needs in a project,
+// and who approves it. A project and task type without a row use the defaults
+// in src/tasks/gates.service.ts. Replaced as a whole through
+// PUT /projects/{id}/gate-rules. Foreign keys restrict (no cascades, as in the
+// other task tables); approver_user_id has no foreign key to users, as elsewhere.
+model GateRule {
+  id               String   @id @default(uuid()) @db.Uuid
+  projectId        String   @map("project_id") @db.Uuid
+  taskTypeId       String   @map("task_type_id") @db.Uuid
+  requiresQa       Boolean  @default(false) @map("requires_qa")
+  requiresReview   Boolean  @default(false) @map("requires_review")
+  requiresApproval Boolean  @default(false) @map("requires_approval")
+  approverUserId   String?  @map("approver_user_id") @db.Uuid
+  approverRole     String?  @map("approver_role")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  taskType TaskType @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, taskTypeId])
+  @@map("gate_rules")
 }

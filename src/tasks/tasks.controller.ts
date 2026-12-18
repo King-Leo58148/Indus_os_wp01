@@ -175,7 +175,7 @@ export class TasksController {
   @ApiOperation({
     summary: 'Change a task’s status (task.status.change)',
     description:
-      'Only moves listed in the workflow’s transition rules are allowed. Entering a done status is only possible from the approval status and needs the task’s latest approval request to be approved; otherwise it is refused (409 approval_required).',
+      'Only moves listed in the workflow’s transition rules are allowed. Entering a done status must pass the project’s gate rules: when approval is required, only from the approval status with the latest approval request approved (409 approval_required); when QA or review is required, the latest such review must have passed (409 qa_required, review_required).',
   })
   @ApiHeader({
     name: 'If-Match',
@@ -196,7 +196,7 @@ export class TasksController {
   @ApiNotFoundResponse({ description: 'No such task' })
   @ApiConflictResponse({
     description:
-      'transition_not_allowed, approval_required, version_conflict (stale If-Match), or an Idempotency-Key used with different details',
+      'transition_not_allowed, approval_required, qa_required, review_required, version_conflict (stale If-Match), or an Idempotency-Key used with different details',
   })
   @ApiUnprocessableEntityResponse({ description: 'This transition needs a reason' })
   @ApiPreconditionRequiredResponse({ description: 'If-Match is missing' })

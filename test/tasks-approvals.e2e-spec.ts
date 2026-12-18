@@ -370,7 +370,7 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
       ['not in the project', () => users.outsider, /member/],
       ['in another project', () => users.elsewhere, /member/],
       ['a project viewer', () => users.projectViewer, /viewer/],
-      ['a member without the manager role', () => users.projectAdmin, /manager role/],
+      ['a member without the manager role', () => users.projectAdmin, /MANAGER role/],
     ])('answers 400 when the approver is %s', async (_n, approver, message) => {
       const id = await makeApprovable();
 
@@ -699,8 +699,29 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
   });
 
   // The review is made through the API, on a task in the given status.
-  const reviewOn = async (status = 'In Review') => {
+  // A review that already passed, as the gates need (PR 6.3).
+  const passedReview = (
+    taskId: string,
+    reviewType: 'QA' | 'TECHNICAL',
+    status = 'PASSED',
+  ) =>
+    prisma.review.create({
+      data: {
+        taskId,
+        reviewType,
+        reviewerId: users.manager.id,
+        status: status as never,
+        createdBy: users.manager.id,
+        createdAt: new Date(Date.now() - 60_000),
+        completedAt: new Date(),
+        completedBy: users.manager.id,
+      },
+    });
+  // Feature tasks need a passed QA review before approval: it is added here,
+  // so these tests stay about the hand-off. The QA gate has its own tests.
+  const reviewOn = async (status = 'In Review', qa: string | null = 'PASSED') => {
     const taskId = await makeApprovable(status);
+    if (qa) await passedReview(taskId, 'QA', qa);
     const res = await create(users.manager, taskId, body(users.peer)).expect(201);
     return { taskId, reviewId: res.body.id as string };
   };
@@ -714,6 +735,70 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
     });
   const complete = (user: TestUser | null, id: string, payload: object) =>
     send('post', user, `/reviews/${id}/complete`, payload);
+
+  describe('the QA gate on the hand-off (PR 6.3)', () => {
+    it.each([
+      ['no QA review', null],
+      ['a failed QA review', 'FAILED'],
+      ['a pending QA review', 'PENDING'],
+    ])(
+      'refuses a Feature task with %s: 409 qa_required, nothing written',
+      async (_n, qa) => {
+        const { taskId, reviewId } = await reviewOn('In Review', qa);
+        const before = await taskState(taskId);
+
+        const res = await handOff(reviewId).expect(409);
+
+        expect(res.body.error).toBe('qa_required');
+        expect((await reviewRow(reviewId)).status).toBe('PENDING');
+        expect(await taskState(taskId)).toEqual(before);
+        expect(await approvalRows(taskId)).toHaveLength(0);
+      },
+    );
+
+    it('does not count a cancelled QA review, even a newer one over a pass', async () => {
+      const { taskId, reviewId } = await reviewOn('In Review', 'FAILED');
+      await passedReview(taskId, 'QA', 'CANCELLED');
+
+      expect((await handOff(reviewId).expect(409)).body.error).toBe('qa_required');
+    });
+
+    it('lets a plain Task through without QA (the default for that type)', async () => {
+      const { id: plainType } = await prisma.taskType.upsert({
+        where: { orgId_code: { orgId, code: 'task' } },
+        update: {},
+        create: { orgId, code: 'task', name: 'Task' },
+      });
+      const taskId = await makeApprovable('In Review');
+      await prisma.task.update({
+        where: { id: taskId },
+        data: { taskTypeId: plainType },
+      });
+      const res = await create(users.manager, taskId, body(users.peer)).expect(201);
+
+      await handOff(res.body.id).expect(200);
+
+      expect((await taskState(taskId)).status).toBe('Awaiting Approval');
+    });
+
+    it('hands off from the QA status when the QA review passes', async () => {
+      const taskId = await makeApprovable('QA');
+      await passedReview(taskId, 'TECHNICAL');
+      const res = await create(users.manager, taskId, body(users.peer, 'QA')).expect(201);
+
+      await handOff(res.body.id).expect(200);
+
+      expect((await taskState(taskId)).status).toBe('Awaiting Approval');
+    });
+
+    it('refuses from the QA status with review_required when no other review passed', async () => {
+      const taskId = await makeApprovable('QA');
+      const res = await create(users.manager, taskId, body(users.peer, 'QA')).expect(201);
+
+      expect((await handOff(res.body.id).expect(409)).body.error).toBe('review_required');
+      expect((await taskState(taskId)).status).toBe('QA');
+    });
+  });
 
   describe('completing a review with an approver (the hand-off)', () => {
     it.each(['PASSED', 'PASSED_WITH_NOTES'])(
