@@ -83,3 +83,11 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Existing e2e tests updated, not weakened: hand-off and Done tests on Feature tasks now add the passed QA and technical reviews the gates require; the seed test expects four types; one message now names the role (`MANAGER role`).
 - Checks (throwaway Postgres `localhost:55432`, databases `indus_g1` empty and `indus_g1m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 564; e2e 612 (14 suites; new suite `tasks-gate-rules`). Mutation: removing the QA check fails 3 unit tests.
 - Open: the minimum fields of Developer 3's QA event (not in the lead's message).
+
+## PR 7.4: gate skip (18 Dec 2026)
+
+- PR #34 (6.3) merged into `feature/tasks-remaining` at `bb9f24b`, CI green.
+- Branch `feature/tasks-7.4-gate-skip`, from `bb9f24b`. Target: `feature/tasks-remaining`. No migration (the skip is an activity event).
+- Route `POST /tasks/{id}/gate-skips` (201). Permission `workflow.gate.skip` (admin, manager, project admin) added to `project-permissions.ts`. The gates honour a skip newer than the latest review or approval request of the kind.
+- Defaults: decisions file, "PR 7.4".
+- Checks (throwaway Postgres `localhost:55432`, databases `indus_k2` empty and `indus_k2m` at main): migrations applied, schema diff 0 on both; lint, format, typecheck, build clean; unit 581; e2e 635 (15 suites; new suite `tasks-gate-skips`, 23 tests). Mutation: ignoring review-gate skips fails the gates unit tests.

@@ -34,6 +34,9 @@ export const DEFAULT_QA_TYPE_CODES: ReadonlySet<string> = new Set([
   'release',
 ]);
 
+/** The activity event that records a skipped gate (PR 7.4). */
+export const GATE_SKIPPED_EVENT = 'task.gate_skipped';
+
 const PASSED: ReadonlySet<ReviewStatus> = new Set([
   ReviewStatus.PASSED,
   ReviewStatus.PASSED_WITH_NOTES,
@@ -85,18 +88,45 @@ export class GatesService {
     return defaultGate(type?.code ?? null);
   }
 
-  /** Whether the latest non-cancelled QA review (or other review) of the task passed. */
+  /**
+   * Whether the review gate is met: the latest non-cancelled QA review (or
+   * other review) passed, or the gate was skipped after that review was asked
+   * for (PR 7.4). A newer review always outweighs an older skip.
+   */
   async latestPassed(db: Db, taskId: string, qa: boolean): Promise<boolean> {
-    const latest = await db.review.findFirst({
+    const [latest, skip] = await Promise.all([
+      db.review.findFirst({
+        where: {
+          taskId,
+          status: { not: ReviewStatus.CANCELLED },
+          reviewType: qa ? ReviewType.QA : { not: ReviewType.QA },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { status: true, createdAt: true },
+      }),
+      this.latestSkip(db, taskId, qa ? 'QA' : 'REVIEW'),
+    ]);
+    if (skip && (!latest || skip > latest.createdAt)) return true;
+    return latest !== null && PASSED.has(latest.status);
+  }
+
+  /** When the gate was last skipped, if ever. Skips are activity events, never changed. */
+  private async latestSkip(
+    db: Db,
+    taskId: string,
+    gate: 'QA' | 'REVIEW' | 'APPROVAL',
+  ): Promise<Date | null> {
+    const event = await db.activityEvent.findFirst({
       where: {
-        taskId,
-        status: { not: ReviewStatus.CANCELLED },
-        reviewType: qa ? ReviewType.QA : { not: ReviewType.QA },
+        entityType: 'task',
+        entityId: taskId,
+        eventType: GATE_SKIPPED_EVENT,
+        metadata: { path: ['gate'], equals: gate },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { status: true },
+      select: { createdAt: true },
     });
-    return latest !== null && PASSED.has(latest.status);
+    return event?.createdAt ?? null;
   }
 
   /**
@@ -128,14 +158,21 @@ export class GatesService {
   ): Promise<void> {
     const gate = await this.gateFor(task, db);
     if (gate.requiresApproval) {
-      const latest = task.status.isApproval
-        ? await db.taskApprovalRequest.findFirst({
-            where: { taskId: task.id },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            select: { status: true },
-          })
-        : null;
-      if (latest?.status !== TaskApprovalStatus.APPROVED) {
+      const [latest, skip] = await Promise.all([
+        db.taskApprovalRequest.findFirst({
+          where: { taskId: task.id },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { status: true, createdAt: true },
+        }),
+        this.latestSkip(db, task.id, 'APPROVAL'),
+      ]);
+      // A skip after the latest request waives the gate (PR 7.4); otherwise the
+      // task must be waiting for approval and the latest request approved.
+      const skipped = skip !== null && (!latest || skip > latest.createdAt);
+      if (
+        !skipped &&
+        (!task.status.isApproval || latest?.status !== TaskApprovalStatus.APPROVED)
+      ) {
         throw conflict(
           'approval_required',
           'The task needs an approved approval request before it can be completed',

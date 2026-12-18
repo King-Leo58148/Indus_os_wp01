@@ -388,3 +388,14 @@ These replace the earlier gaps and temporary defaults where they overlap.
 - The approver: a gate rule's `approver_user_id` must be the approver (422 for anyone else; that person needs no particular role); else the approver must hold the rule's `approver_role`, else MANAGER (G-A default). The requester, assignee and reviewer are still refused first (422), even when the rule names them.
 - The seed adds the Bug and Task types.
 - New permission codes in `project-permissions.ts`: `gate_rule.read` (everyone), `gate_rule.manage` (admin, manager), per matrix section 3.
+
+## PR 7.4: gate skip (18 Dec 2026)
+
+Built to the lead's requirements (`workflow.gate.skip`, mandatory reason, immutable activity event, notifications, never a direct status change). Temporary defaults for what the documents leave open:
+
+- Route `POST /tasks/{id}/gate-skips` with `{gate, reason}`, answering 201: the route proposed for API gap G2 in `docs/developer-2-plan.md` (document 03 has none). Gates: `QA`, `REVIEW`, `APPROVAL`.
+- Permission `workflow.gate.skip`: admin, manager and project admin (matrix section 3 and line 718; T-17 member 403, T-18 project admin 201 with audit). Viewers, members and non-members get 403.
+- A missing or blank reason is 422 (as for other reasons). The task must be open (409 `task_closed`), and the gate must be required for it by the gate rule or the defaults (409 `gate_not_required`). Skipping approval while a request is pending is refused (409 `approval_pending`): cancel it first.
+- Storage: the skip is only an activity event `task.gate_skipped` (metadata: gate, reason, status at the time). No new table and no migration. It is never changed or deleted (no route; activity events are append-only). The task row is locked while the skip is written, so a transition or approval request on the same task sees it.
+- Effect: the skip never moves the task. The gates treat it as met when it is newer than the latest review of that kind (QA, or any other review for REVIEW), or newer than the latest approval request (APPROVAL). A newer review or approval request brings the gate back. With approval skipped, Done is allowed from In Review or QA (the transition table) once the other gates pass.
+- Audit `GATE_SKIPPED` (with the activity event id). Notices (PROJECT_UPDATE) to the assignee, reviewer and creator, never the actor.

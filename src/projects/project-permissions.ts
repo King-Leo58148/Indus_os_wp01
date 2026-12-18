@@ -71,6 +71,7 @@ export const PERMISSIONS = [
   ['workflow.transition.manage', ADMIN, MANAGERS],
   ['gate_rule.read', VIEW, EVERYONE],
   ['gate_rule.manage', ADMIN, MANAGERS],
+  ['workflow.gate.skip', APPROVE, LEADS],
   ['criteria.read', VIEW, EVERYONE],
   ['criteria.create', CREATE, WRITERS],
   ['criteria.update', EDIT, WRITERS],
