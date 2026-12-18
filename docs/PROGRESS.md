@@ -191,3 +191,8 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - Branch `feature/emit-approval-events`, from `471e9c5`. No migration. Events emitted from approval request (and the hand-off) and from decisions; the direct notices for those two are removed. Defaults in the decisions file.
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_approvals`): schema diff 0; lint, format, typecheck, build clean; unit 673 (new `approval-events.spec.ts`, a contract test against Developer 1's notice map); e2e 736 (10 new cases). Mutations: a random key fails 2 unit and 5 e2e tests; no decided emit fails 4 unit and 7 e2e tests.
 
+### Untrack local planning files committed by mistake
+- Commit `dc8d45f` (PR #58) ran `git add docs` and so also committed six untracked local files: the three plan PDFs, `docs/developer-2-brief.md`, `docs/developer-2-work-split.md` and `docs/prompts.md`. No credentials in them, but the lead's PDF is an internal document and the repository is public.
+- Branch `chore/untrack-local-docs`: `git rm --cached` on the six files (local copies kept) and added to `.git/info/exclude`. History is not rewritten (no force push), so the files stay readable in `dc8d45f` on `feature/tasks-remaining`. The next snapshot to `main` is a single commit, so `dc8d45f` never enters `main`.
+- From now on: stage by exact path only, and check `git status` including untracked files before every commit.
+
