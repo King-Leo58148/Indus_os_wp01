@@ -648,6 +648,7 @@ model Task {
   reviews      Review[]
   comments     TaskComment[]
   approvals    TaskApprovalRequest[]
+  assignments  TaskAssignment[]
 
   @@index([projectId])
   @@index([listId])
@@ -867,4 +868,25 @@ model GateRule {
 
   @@unique([projectId, taskTypeId])
   @@map("gate_rules")
+}
+
+// Assignment history (D2-04, the lead's PDF): who assigned whom, replacing
+// whom, why and when. One row per change of assignee, from task create, PATCH
+// or POST /tasks/{id}/assignments. Rows are only ever added; the foreign key
+// restricts, and there are no foreign keys to users (as in the other task tables).
+model TaskAssignment {
+  id                 String   @id @default(uuid()) @db.Uuid
+  taskId             String   @map("task_id") @db.Uuid
+  previousAssigneeId String?  @map("previous_assignee_id") @db.Uuid
+  assigneeId         String?  @map("assignee_id") @db.Uuid
+  assignedBy         String   @map("assigned_by") @db.Uuid
+  reason             String?
+  /// How the change was made: create, update (PATCH) or assignment (POST).
+  via                String
+  assignedAt         DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, assignedAt])
+  @@map("task_assignments")
 }

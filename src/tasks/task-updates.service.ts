@@ -15,6 +15,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { TaskResponseDto, UpdateTaskDto } from './dto/tasks.dto';
 import { conflict, parseIfMatch, staleVersion } from './task-concurrency';
+import { recordAssignment } from './task-assignments.service';
 import { toResponse } from './task.mapper';
 
 export interface UpdateOptions {
@@ -128,6 +129,17 @@ export class TaskUpdatesService {
           afterJson: { ...after, version: row.version },
         },
       });
+      // A change of assignee is also kept in the assignment history (D2-04),
+      // without a reason: PATCH has none. POST /tasks/{id}/assignments takes one.
+      if ('assigneeId' in after) {
+        await recordAssignment(tx, {
+          taskId,
+          previousAssigneeId: task.assigneeId,
+          assigneeId: row.assigneeId,
+          assignedBy: user.userId,
+          via: 'update',
+        });
+      }
       return toResponse(row);
     });
 

@@ -1,7 +1,11 @@
 # Developer 2 decisions
 
-Read this before asking a question or planning a PR. Last updated: 17 Dec 2026.
+Read this before asking a question or planning a PR. Last updated: 18 Dec 2026.
 When an answer arrives, move it here from "Open" with its source and date.
+
+Older sections are kept as a record. Text marked **SUPERSEDED** has been replaced
+by the "Confirmed by the technical lead (18 Dec 2026)" section or by a later PR
+section; follow the newer text.
 
 Sources: PRD = document 01, API = document 03, Matrix = document 05.
 Q numbers match developer-2-questions.md; N numbers match developer-2-plan.md.
@@ -53,7 +57,7 @@ lead answers differently.
     Awaiting Approval > Done. Nothing else.
   - Awaiting Approval cannot be entered through `/transitions`; a task reaches it
     only when a review passes. Leaving it is done by approval decisions.
-  - Moving into Done is always 409 `approval_required`, for every task type, until
+  - **SUPERSEDED** (PRs 7.3 and 6.3): Moving into Done is always 409 `approval_required`, for every task type, until
     approvals exist (PR 7.3). `gate_rules` is not created yet: it arrives in the
     PR that first uses it.
   - Cancel and reopen are separate routes with their own rules (`kind` cancel and
@@ -68,7 +72,7 @@ lead answers differently.
   - `Idempotency-Key` is supported (as the API file says), stored in
     `idempotency_keys`. The request hash includes the task, the status, the
     reason and the If-Match version.
-  - Open subtasks do not block completion (N11, part 1). Subtask depth and
+  - **SUPERSEDED** for delete (PR 2.3 delete, lead 18 Dec 2026): Open subtasks do not block completion (N11, part 1). Subtask depth and
     deleting a task with open subtasks stay open.
   - Migration `20261217100000_add_transition_rules`: `transition_rules` and the
     `TransitionKind` enum, timestamptz, additive. Column names are
@@ -129,13 +133,13 @@ lead answers differently.
     that will be stored).
   - Activity event `task.updated` (only the fields that changed, with versions);
     audit action `TASK_UPDATED`.
-  - DELETE is NOT built: blocked by N11 (may a task with open subtasks be
+  - **SUPERSEDED** (built in PR 2.3 delete): DELETE is NOT built: blocked by N11 (may a task with open subtasks be
     deleted?), which has no recorded default. It stays on PR 2.3's list.
 - Later, for reviews and approvals (Phases 6 and 7), same status as above:
   - Completing a review as passed, with a manager and a due date, creates the
     approval request and moves the task to Awaiting Approval in one transaction.
   - A rejected approval cancels the task (N4).
-  - The QA gate is skipped for now. Known gap: a task can pass review and
+  - **SUPERSEDED** (built in PR 6.3): The QA gate is skipped for now. Known gap: a task can pass review and
     approval with no QA check (Q12, Q19).
 - PR 2.2 (list), approved by me on 17 Dec 2026, not by the lead:
   - A `projectId` filter naming a project the caller cannot see returns 200
@@ -189,6 +193,9 @@ lead answers differently.
 - Q5: how are reviews and decisions corrected? Matrix O-7 forbids edits and
   deletes and corrects by cancel and re-create; document 02 cascades deletes
   into them, and there is no review cancel endpoint or status.
+- **SUPERSEDED** (lead, 18 Dec 2026; built in PRs 6.3, 7.4 and 2.3 delete): Q12,
+  Q17, Q19, Q6 and N11 (delete part) below are answered. N7 is answered for the
+  minimum project endpoints only.
 - Q12: what shows that QA passed? PRD FR-6.4 says a passed QA review; the brief
   and plan expect QA results from Developer 3.
 - Q17: is "Pending Manager Approval" the same as "Awaiting Approval"?
@@ -221,7 +228,7 @@ lead answers differently.
 ## Team split with Developer 1 (approved by me, 17 Dec 2026; not confirmed by the lead)
 - Mine: subtasks (4.1), reviews (6.1, 6.2), approvals (7.1, 7.2, 7.3), and resolving the seed conflict with `main`.
 - Developer 1: comments (4.2), history (4.3), acceptance criteria (5.1), change requests (5.2), notification categories and routing, then the assignment and reviewer-change notification call sites.
-- Unassigned, blocked: 2.3 DELETE (N11), 5.3 (Q3/N13), 6.3 (Q12/Q19), 7.4 (Q6/Q11), 2.4 (N8, contracts.module.ts), 1.3 (Q13, contracts.module.ts), N7.
+- Unassigned, blocked (**SUPERSEDED** for 2.3 DELETE, 6.3 and 7.4: built after the lead's answers): 2.3 DELETE (N11), 5.3 (Q3/N13), 6.3 (Q12/Q19), 7.4 (Q6/Q11), 2.4 (N8, contracts.module.ts), 1.3 (Q13, contracts.module.ts), N7.
 - Order: 6.1 first. 4.1 does NOT start until Developer 1's notification call-site PR is merged (it edits my task services).
 - Migration order: (1) Developer 1 notification categories; (2) Developer 1 `task_comments`; (3) mine `reviews`, `review_comments`; (4) mine `approval_requests`, `approval_decisions`; (5) Developer 1 criteria tables.
 - `gate_rules` moved from the 7.1 migration to 7.3 (created in the PR that first uses it).
@@ -249,7 +256,8 @@ lead answers differently.
 - G-G. What escalating to the reviewer means. The reviewer cannot decide (they requested it, O-8), so escalation can only be a notification, or a right to reassign the request (G7, `approval.reassign`, which has no endpoint yet) or to cancel it. It cannot hand over the decision.
 - G-H. Escalating to the reviewer when the reviewer is the one not responding is circular. The reviewer sets the deadline for the manager but nobody sets a deadline for the review itself, so nothing is overdue and no one is told. Options for the lead: (1) the review has its own due date (set by the assigner, or the task's due date); (2) when the reviewer is the one who is late, escalate to a project lead (project admin or manager), then an admin; (3) allow reassigning the review (G7). I recommend (1) plus (2). Also needs a rule for a reviewer who is removed or deactivated.
 - G-I. PRD FR-5.4 says the SLA is configurable and the matrix grants `approval.sla.manage` to admin and manager. The answer makes the deadline per request, set by the reviewer. Is `approval.sla.manage` still needed (a default deadline)?
-- G-J. The recorded rule that the QA gate is skipped stays a known gap (Q12, Q19).
+- G-J. The recorded rule that the QA gate is skipped stays a known gap (Q12, Q19). **SUPERSEDED**: the QA gate is built (PR 6.3).
+- **SUPERSEDED** in part (lead, 18 Dec 2026): G-A is answered (a sub-team is an organisational team; `gate_rules` names the approver for now).
 
 ## Merge of main into feature/tasks-remaining (17 Dec 2026)
 - One conflict, prisma/seed-tasks.ts: kept Developer 1's 15 s transaction timeout and my transition-rule seeding. Pushed after three clean e2e runs (389/389 each, fresh migrated databases).
@@ -293,8 +301,8 @@ All are temporary defaults unless marked approved. None is confirmed by the lead
 - Closed (done or cancelled) tasks may be edited and have their reviewer changed; no document forbids it.
 - A PATCH that changes nothing returns the task unchanged, with no new version and no event.
 - `PATCH` refuses `reviewerId` and `statusId` (and snake_case forms) with 422 (T-20, T-21).
-- Transition table is a temporary default (N4): Awaiting Approval is unreachable through `/transitions`; Done always gives 409 `approval_required` for now; reopen goes Done to In Progress and Cancelled to Not Started.
-- Open subtasks do not block completion (plan N11 suggested they should). Subtask depth and deleting a parent have no default, so DELETE is not built.
+- **SUPERSEDED** (Done gate built in 7.3 and 6.3): Transition table is a temporary default (N4): Awaiting Approval is unreachable through `/transitions`; Done always gives 409 `approval_required` for now; reopen goes Done to In Progress and Cancelled to Not Started.
+- **SUPERSEDED** for delete (built in 2.3, blocked by open subtasks): Open subtasks do not block completion (plan N11 suggested they should). Subtask depth and deleting a parent have no default, so DELETE is not built.
 - `gate_rules` is created in PR 7.3, not 3.1 (approved).
 - Priority defaults to NONE (N12); project members only as assignee or reviewer (N5).
 
@@ -317,9 +325,9 @@ All are temporary defaults unless marked approved. None is confirmed by the lead
 - Dev 1's 14 identity/notification/report codes lack the PROJECT_ADMIN / PROJECT_MEMBER columns of the matrix; no effect today.
 
 ### Known gaps
-- The QA gate is skipped (Q12, Q19): a task can pass review and approval with no QA check.
+- **SUPERSEDED** (built in PR 6.3): The QA gate is skipped (Q12, Q19): a task can pass review and approval with no QA check.
 - Escalation of approvals is notification only and deferred (G-F, G-G); a review has no deadline (G-H).
-- Task link port, employee directory and project/member/list endpoints are not built (N8, Q13, N7).
+- Task link port, employee directory and project/member/list endpoints are not built (N8, Q13, N7). **SUPERSEDED** in part: the minimum project, member and list endpoints are built.
 
 ## PR 6.2: complete, cancel and comment on a review (18 Dec 2026; temporary, not confirmed by the lead)
 - `POST /reviews/{id}/complete` (200): body `status` (PASSED, FAILED, PASSED_WITH_NOTES) and `summary` (required). Needs `review.complete`, and the caller must be the named reviewer (C4); an admin may complete any review, audited as `REVIEW_COMPLETED_OVERRIDE`. Only pending reviews; otherwise 409 `review_not_pending`. Only the outcome is recorded: the task does not move, and no approval request is created (that comes with 7.1).
@@ -350,9 +358,11 @@ Temporary defaults, to be confirmed:
 - Decisions are append-only: no update or delete route and a RESTRICT foreign key. KNOWN LIMIT: no database trigger enforces this (it would break test teardown and the CI cleanup). The lead may want one later.
 - Table `approval_decisions` (document 02 name). Responses gain `decisions[]` (id, decidedBy, decision, comment, decidedAt), oldest first, on every read (G13).
 - Activity events `task.approval_decided` (metadata: approvalId, decision, override, comment) plus `task.cancelled` or `task.status_changed` when the task moves. Audit `APPROVAL_DECIDED` or `APPROVAL_DECIDED_OVERRIDE`. The requester gets a PROJECT_UPDATE notice (not when they are the actor).
-- The QA gate before approval stays skipped (known gap).
+- The QA gate before approval stays skipped (known gap). **SUPERSEDED**: built in PR 6.3.
 
 ## PR 7.3: the Done gate (18 Dec 2026)
+
+**SUPERSEDED** in part: the lead answered Q19 and PR 6.3 added `gate_rules` and per-type gates; gate skip was built in 7.4.
 
 Built in the smallest form the documents allow. NOT built, because Q19 (which task types need review, QA or approval) has no recorded default: the `gate_rules` table and any per-type gate. No migration in this PR. Q4, Q17 and Q22 are covered by the answers already recorded (one approver per sub-team; the manager approves last).
 
@@ -372,10 +382,32 @@ These replace the earlier gaps and temporary defaults where they overlap.
 - Approvers follow a configurable approval-authority matrix. For now `gate_rules` (`approver_user_id` or `approver_role`, per project and task type). A sub-team is an organisational team, not a project (answers G-A); resolving approvers by team waits for the organisation work.
 - Escalation: a configurable chain, each escalation recorded. Still deferred (needs a scheduler and reporting lines); notification only.
 - Scope: the core flow only, plus assignments with history. No organisation, HR or full projects modules.
-- QA gate (6.3): a missing or undefined QA result is never a pass. The gate accepts a passed QA review record, which Developer 3's event will create later. The event schema is not final. OPEN: the lead's minimum fields for that event were not included in the message; to be supplied.
+- QA gate (6.3): a missing or undefined QA result is never a pass. The gate accepts a passed QA review record, which Developer 3's event will create later. The event schema is not final. The lead's minimum fields are recorded below ("QA event: the lead's minimum fields").
 - Gate skip (7.4): needs `workflow.gate.skip`, a mandatory reason, an immutable activity event and notifications. Never through a direct status change.
 - Delete: soft delete only; blocked while a task has open subtasks (answers N11 in part; subtask depth stays open).
 - Division names must be configurable, never hardcoded.
+
+## QA event: the lead's minimum fields (18 Dec 2026)
+
+From the lead, for Developer 3's QA result event. Nothing is built for it yet (the QA consumer is not started).
+
+- Event id and schema version.
+- Task id and project id.
+- QA run id.
+- Outcome: `passed`, `failed` or `passed_with_notes`.
+- Summary and evidence references.
+- Open blocking defects.
+- Timestamp and source.
+- An undefined QA result is never a pass.
+
+Checked against the PR 6.3 QA gate (18 Dec 2026, no change made). The gate reads QA reviews in the `reviews` table; nothing consumes a `qa.completed` event. Gaps, all OPEN for the lead:
+- Storage: `reviews` has no column for the event id, schema version, QA run id, evidence references, open blocking defects, source or event timestamp. Options: a `qa_results` table, or new columns on `reviews` (needs a migration either way).
+- Blocking defects: the gate ignores them. Does `passed` with open blocking defects count as a pass? (Suggested: no.)
+- Order: the gate takes the latest review by `created_at`, not by the event's timestamp, so a late-delivered older event would win.
+- Duplicates: a re-delivered event would create a second review. Is the event id the shared envelope's `idempotencyKey` or a new field?
+- Source: the shared event envelope in `src/contracts` has no `source` field (Developer 1's shared code).
+- Actor: `reviews.reviewer_id` and `created_by` are required user ids; an automated QA run has no user.
+- Manual QA reviews (created by a person) also pass the gate today. Should only event-backed results count?
 
 ## PR 6.3: gate rules and the QA gate (18 Dec 2026)
 
@@ -411,6 +443,8 @@ Built to the lead's requirements (`workflow.gate.skip`, mandatory reason, immuta
 
 ## Assignments with history (18 Dec 2026): SKIPPED, needs the lead
 
+**SUPERSEDED** (the user, 18 Dec 2026): build it as in the lead's PDF (`POST /tasks/{id}/assignments` and a `task_assignments` table); the PDF wins over the API file. See the later section when it is built.
+
 Not built. No document defines "assignments with history". Today the assignee is changed with `PATCH /tasks/{id}` (`assigneeId`, needs `task.assign`), and every change is written as a `task.updated` activity event with the old and new assignee. Reading that history is task history (4.3, Developer 1's), which is not built yet. Question for the lead: is this (a) a read endpoint for assignment changes (for example `GET /tasks/{id}/assignments` from the activity events), (b) a separate assignment record (who assigned whom, when, and when it ended; needs a table and a migration), or (c) multiple assignees per task?
 
 ## Minimum project endpoints (18 Dec 2026)
@@ -424,3 +458,32 @@ The lead asked for the minimum to create a project, add and list members, and cr
 - An archived project refuses new members and lists (409 `project_archived`). A deleted project is 404.
 - Activity events `project.created`, `project.member_added`, `project.list_created`; audit `PROJECT_CREATED`, `PROJECT_MEMBER_ADDED`, `LIST_CREATED`.
 - Not built (not asked): project list, read, update, archive and delete; member removal and role change; list read, update, reorder and delete.
+
+## Idempotency-Key on review complete, approval decisions and approval cancel (18 Dec 2026)
+
+Asked by the user, per the API file. Same behaviour as the other routes that take the header:
+- `POST /reviews/{id}/complete`, `POST /approvals/{id}/decisions` and `POST /approvals/{id}/cancel` accept an optional `Idempotency-Key` (1 to 100 characters; otherwise 400). Keys are stored in `idempotency_keys` per user and route, in the same transaction as the change.
+- A repeat with the same key and the same request returns the first response, with nothing written again (no second decision, move, activity, audit or notice). The same key with other details is 409. The request fingerprint is: complete: review id, outcome, summary, approver and deadline; decision: approval id, decision and trimmed comment; cancel: approval id.
+- Permission is checked before the replay, so a repeat is refused (403) once access is lost or from another user.
+- Without a key, a repeat is still 409 `review_not_pending` or `approval_not_pending`. When two copies with one key arrive at once, the loser waits and gets the winner's response.
+- A stored response is a snapshot: a replay shows the record as it was when first answered.
+- No schema change (the table exists since PR 3.1).
+
+## pendingApproval on the task response (18 Dec 2026)
+
+Asked by the user, per document 03 ("GET TASK (default)" shows `pending_approval`) and the API file's `Task` schema (optional, `Approval` or null). Temporary defaults:
+- The field is named `pendingApproval` (camelCase, the recorded Q20 default for every response field), not `pending_approval`.
+- `GET /tasks/{id}` always includes it: the task's PENDING approval request (one at most, PR 7.1) in the same shape as `GET /approvals/{id}`, or null. It is not added to the list, create, PATCH, transition or other task responses (the API file marks it optional; document 03 shows it only on GET TASK).
+- It needs `approval.read` (granted to the same roles as `task.read` today). A caller without it gets the task without the field, not a 403.
+
+## Assignments with history (18 Dec 2026)
+
+Built as in the lead's PDF (the user, 18 Dec 2026: the PDF wins over the API file): `POST /tasks/{id}/assignments`, a `task_assignments` table, and D2-04 (actor, previous and new assignee, reason, timestamp). PATCH assignment keeps working. Document 02 has no `task_assignments` table and the PDF names it without columns, so the columns and the rules below are temporary defaults:
+- Migration `20261218160000_add_task_assignments` (additive): `id`, `task_id` (RESTRICT foreign key, like the other task tables), `previous_assignee_id`, `assignee_id` (null when unassigned through PATCH), `assigned_by`, `reason` (null for create and PATCH), `via` (`create`, `update`, `assignment`), `assigned_at`. No foreign keys to users. Rows are only ever added: no route changes or deletes them. Rollback: `DROP TABLE "task_assignments";` and delete the `_prisma_migrations` row (no other table is touched).
+- No backfill: tasks assigned before this migration have no history row for their current assignee (inventing the actor and time would be a false record).
+- `POST /tasks/{id}/assignments` `{assigneeId, reason}` answers 201 with the history row and the updated task (`task`). Needs `task.assign` (admin, manager, project admin, member). `If-Match` is required (428 missing, 409 `version_conflict` stale), as on the other task writes. A reason is required (422 when missing or blank). The assignee must be a project member and not a viewer (400), not the reviewer (422) and not the current assignee (400). Unassigning stays on PATCH (`assigneeId: null`). Closed tasks may be reassigned, as with PATCH. No `Idempotency-Key` (If-Match already stops a double write).
+- `GET /tasks/{id}/assignments`: the history, newest first, cursor pages (`limit`, `cursor`, `next_cursor`). Needs `task.read`.
+- The history row is written in the same transaction as the change, by task create (when an assignee is given), PATCH (when `assigneeId` really changes) and the POST route.
+- Activity event `task.assigned` (metadata: reason, assignment id) and audit `TASK_ASSIGNED` for the POST route. PATCH still writes `task.updated`.
+- No notification and no `task.assigned` domain event yet. Two reasons: the team split gives assignment notification call sites to Developer 1, and Developer 1's event subscriber (`notifications-event.subscriber.ts`) sends a domain event's notice to `event.actorId`, so emitting `task.assigned` would notify the person who assigned the task, not the new assignee. For Developer 1.
+- E2E teardowns now delete `task_assignments` rows before tasks (12 suites), because of the RESTRICT foreign key. No application code hard-deletes tasks.

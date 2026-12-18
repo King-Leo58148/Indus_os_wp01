@@ -227,6 +227,7 @@ describe('Tasks: reviews, create and read (e2e)', () => {
     await prisma.review.deleteMany({ where: { task: { orgId } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
     await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });

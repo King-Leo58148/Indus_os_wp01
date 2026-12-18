@@ -169,6 +169,7 @@ describe('Tasks: create and read (e2e)', () => {
     const ids = Object.values(users ?? {}).map((user) => user.id);
     await prisma.idempotencyKey.deleteMany({ where: { userId: { in: ids } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });
@@ -396,6 +397,7 @@ describe('Tasks: create and read (e2e)', () => {
 
         expect(res.body.id).toBe(taskId);
         expect(res.body).not.toHaveProperty('recentActivity');
+        expect(res.body).toHaveProperty('pendingApproval', null);
       },
     );
 

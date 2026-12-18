@@ -116,3 +116,42 @@ Integration branch: `feature/tasks-remaining` (never `main`). Throwaway Postgres
 - Skipped: assignments with history (undefined; question for the lead); 4.1 subtasks (Developer 1's notification call-site PR is not in `main`: #27 added categories and routing only, and no task code publishes TASK_ASSIGNED yet).
 - Open for the lead: minimum fields of Developer 3's QA event; type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
 - Next: snapshot `snapshot/tasks-for-main-3` and a draft PR to `main` (not merged). It supersedes draft PR #33.
+
+## After run 2 (18 Dec 2026)
+
+- PR #39 (snapshot 3, `feature/tasks-remaining` at `a6b23e6`) merged into `main` at `ba919bc` on the user's instruction; CI green after the merge. Draft PR #33 shows as merged, because its commits are in #39. `main` and `feature/tasks-remaining` now have the same content.
+- QA gap check (no change made): the lead's minimum QA event fields were compared with the PR 6.3 QA gate. The gaps (storage, blocking defects, ordering, duplicates, source, actor, manual reviews) are recorded in the decisions file, "QA event: the lead's minimum fields".
+- Throwaway container `indus-e2e-tmp` and its volume removed. The `postgres:16` image I had pulled earlier removed to free disk (1.2 GB free afterwards).
+
+## Run 3 (18 Dec 2026)
+
+Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval decisions and approval cancel; (3) `pending_approval` on the task response; (4) assignments with history (PDF wins over the API file).
+
+### Docs: QA event fields and progress
+- Branch `docs/qa-event-fields-and-progress`, from `main` at `ba919bc`. Target: `feature/tasks-remaining`. Docs only.
+- PR #40 merged into `feature/tasks-remaining` at `2c6fe05`, CI green.
+
+### Idempotency-Key on review complete, approval decisions and cancel
+- Branch `feature/tasks-idempotency-actions`, from `2c6fe05`. No migration. Shared helper `src/tasks/idempotency.ts`; defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3a`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 614; e2e 682 (16 suites; 12 new cases). Mutation: disabling the replay on decisions fails 2 e2e tests.
+- PR #41 merged into `feature/tasks-remaining` at `dc105e8`, CI green.
+
+### pendingApproval on the task response
+- Branch `feature/tasks-pending-approval`, from `dc105e8`. No migration. `GET /tasks/{id}` adds `pendingApproval` (camelCase, Q20 default); defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3b`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 617; e2e 685 (16 suites; 3 new cases, plus a new assertion in `tasks-create-read`).
+- PR #42 merged into `feature/tasks-remaining` at `98f9f92`, CI green.
+
+### Assignments with history
+- Branch `feature/tasks-assignments-history`, from `98f9f92`. Migration `20261218160000_add_task_assignments` (additive; SQL and rollback in the PR). `POST` and `GET /tasks/{id}/assignments`; history rows from task create and PATCH too. Defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs; database `indus_r3c` empty, and `indus_r3b` at the previous schema): migration applied on both, schema diff 0 on both; lint, format, typecheck, build clean; unit 631; e2e 710 (17 suites; new suite `tasks-assignments`, 25 tests). Mutation: PATCH not writing history fails a unit test.
+- Blocker for Developer 1: assignment notifications, and the event subscriber that notifies the actor.
+- PR #43 merged into `feature/tasks-remaining` at `27ad99a`, CI green.
+
+## End of run 3 (18 Dec 2026)
+
+- Merged into `feature/tasks-remaining` this run: #40 (docs: QA event fields, superseded decisions), #41 (Idempotency-Key on review complete, approval decisions and cancel), #42 (`pendingApproval` on `GET /tasks/{id}`), #43 (assignments with history, migration `20261218160000_add_task_assignments`). Nothing pushed to or merged into `main`.
+- `main` is behind `feature/tasks-remaining` by these PRs until the next snapshot.
+- Throwaway container `indus-e2e-tmp` removed (data on tmpfs, no volume). Free disk 1.2 GB.
+- Blockers for Developer 1: assignment notifications; the event subscriber sends a domain event's notice to the actor, so `task.assigned` is not emitted yet.
+- Open for the lead: the QA event gaps (decisions file, "QA event: the lead's minimum fields"); type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
+- Not started (out of this run's scope): 4.1 subtasks, 4.3 history, 5.x criteria, the QA consumer.

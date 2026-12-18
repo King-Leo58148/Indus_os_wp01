@@ -38,6 +38,7 @@ function setup() {
       count: jest.fn().mockResolvedValue(0),
     },
     activityEvent: { create: jest.fn() },
+    taskAssignment: { create: jest.fn() },
   };
   const prisma = {
     task: { findFirst: jest.fn().mockResolvedValue(stored) },
@@ -322,6 +323,36 @@ describe('TaskUpdatesService.update', () => {
       expect(tx.task.updateMany.mock.calls[0][0].data).toMatchObject({
         assigneeId: null,
       });
+    });
+
+    it('keeps an assignee change in the assignment history, in the same transaction', async () => {
+      const { service, tx } = setup();
+      tx.task.findUniqueOrThrow.mockResolvedValue({
+        ...stored,
+        assigneeId: null,
+        version: 4,
+      });
+
+      await service.update(user, 'task-1', { assigneeId: null }, opts);
+
+      expect(tx.taskAssignment.create).toHaveBeenCalledWith({
+        data: {
+          taskId: 'task-1',
+          previousAssigneeId: task.assigneeId,
+          assigneeId: null,
+          assignedBy: 'user-1',
+          reason: null,
+          via: 'update',
+        },
+      });
+    });
+
+    it('adds no assignment history when the assignee does not change', async () => {
+      const { service, tx } = setup();
+
+      await service.update(user, 'task-1', { title: 'New title' }, opts);
+
+      expect(tx.taskAssignment.create).not.toHaveBeenCalled();
     });
 
     it('answers 422 when the new assignee is the reviewer', async () => {

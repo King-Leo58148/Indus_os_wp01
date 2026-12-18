@@ -196,6 +196,7 @@ describe('Tasks: cancel and reopen (e2e)', () => {
   afterAll(async () => {
     await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });

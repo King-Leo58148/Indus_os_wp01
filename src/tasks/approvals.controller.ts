@@ -134,15 +134,26 @@ export class ApprovalsController {
     description:
       'The person who requested it, or a lead (admin, manager, project admin). A task waiting in Awaiting Approval goes back to In Review.',
   })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Repeat the same request with the same key to get the first result again.',
+  })
   @ApiOkResponse({ type: ApprovalResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid Idempotency-Key' })
   @ApiForbiddenResponse({ description: 'Not the requester or a lead' })
   @ApiNotFoundResponse({ description: 'No such approval' })
-  @ApiConflictResponse({ description: 'approval_not_pending' })
+  @ApiConflictResponse({
+    description:
+      'approval_not_pending, or the Idempotency-Key was used with other details',
+  })
   cancel(
     @Req() req: Request & { user: AuthenticatedUser },
     @Param('id', ParseUUIDPipe) id: string,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.approvals.cancel(req.user, id, { sourceIp: req.ip });
+    return this.approvals.cancel(req.user, id, { idempotencyKey, sourceIp: req.ip });
   }
 
   @Post('approvals/:id/decisions')
@@ -152,17 +163,27 @@ export class ApprovalsController {
     description:
       'Only the named approver, or an admin as an audited override. The person who requested the approval can never decide it, an admin included. A rejection or a request for changes needs a comment. A decision is final and is never changed or deleted. For a task waiting in Awaiting Approval, a rejection cancels it and a request for changes sends it back to In Progress. Returns 200, not 201 (matrix T-13: the API file says 201, G1).',
   })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Repeat the same request with the same key to get the first result again.',
+  })
   @ApiOkResponse({ type: ApprovalResponseDto })
-  @ApiBadRequestResponse({ description: 'Invalid decision' })
+  @ApiBadRequestResponse({ description: 'Invalid decision or Idempotency-Key' })
   @ApiForbiddenResponse({ description: 'Not the named approver, or the requester' })
   @ApiNotFoundResponse({ description: 'No such approval' })
-  @ApiConflictResponse({ description: 'approval_not_pending' })
+  @ApiConflictResponse({
+    description:
+      'approval_not_pending, or the Idempotency-Key was used with other details',
+  })
   @ApiUnprocessableEntityResponse({ description: 'A comment is required' })
   decide(
     @Req() req: Request & { user: AuthenticatedUser },
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DecideApprovalDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.decisions.decide(req.user, id, dto, { sourceIp: req.ip });
+    return this.decisions.decide(req.user, id, dto, { idempotencyKey, sourceIp: req.ip });
   }
 }

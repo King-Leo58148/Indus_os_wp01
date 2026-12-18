@@ -214,6 +214,7 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
     await prisma.review.deleteMany({ where: { task: { orgId } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
     await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });
@@ -965,6 +966,277 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
 
       expect((await reviewRow(reviewId)).status).toBe('PENDING');
       expect(await approvalRows(taskId)).toHaveLength(0);
+    });
+  });
+
+  describe('Idempotency-Key on cancel and on complete (run 3)', () => {
+    it('cancel: a repeat replays the first result and moves the task only once', async () => {
+      const { reviewId, taskId } = await reviewOn();
+      const handed = await handOff(reviewId).expect(200);
+      const approvalId = handed.body.approval.id as string;
+      const key = { 'Idempotency-Key': randomUUID() };
+
+      const first = await send(
+        'post',
+        users.peer,
+        `/approvals/${approvalId}/cancel`,
+        undefined,
+        key,
+      ).expect(200);
+      const afterFirst = await taskState(taskId);
+      const second = await send(
+        'post',
+        users.peer,
+        `/approvals/${approvalId}/cancel`,
+        undefined,
+        key,
+      ).expect(200);
+
+      expect(second.body).toEqual(first.body);
+      expect(afterFirst.status).toBe('In Review');
+      expect(await taskState(taskId)).toEqual(afterFirst);
+      const types = (await eventsOf(taskId)).map((e) => e.eventType);
+      expect(types.filter((t) => t === 'task.approval_cancelled')).toHaveLength(1);
+      expect(
+        (await approvalAudit(approvalId)).filter(
+          (a) => a.actionType === 'APPROVAL_CANCELLED',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('cancel: without a key a repeat is 409; a key is per approval; a bad key is 400', async () => {
+      const a = await requestApproval(
+        users.member,
+        await makeApprovable(),
+        approvalBody(),
+      ).expect(201);
+      const b = await requestApproval(
+        users.member,
+        await makeApprovable(),
+        approvalBody(),
+      ).expect(201);
+      await cancelApproval(users.member, a.body.id).expect(200);
+      await cancelApproval(users.member, a.body.id).expect(409);
+
+      const key = { 'Idempotency-Key': randomUUID() };
+      await send(
+        'post',
+        users.member,
+        `/approvals/${b.body.id}/cancel`,
+        undefined,
+        key,
+      ).expect(200);
+      // The same key on another approval is a different request: 409.
+      const c = await requestApproval(
+        users.member,
+        await makeApprovable(),
+        approvalBody(),
+      ).expect(201);
+      await send(
+        'post',
+        users.member,
+        `/approvals/${c.body.id}/cancel`,
+        undefined,
+        key,
+      ).expect(409);
+      expect(
+        (await prisma.taskApprovalRequest.findUniqueOrThrow({ where: { id: c.body.id } }))
+          .status,
+      ).toBe('PENDING');
+
+      await send('post', users.member, `/approvals/${c.body.id}/cancel`, undefined, {
+        'Idempotency-Key': 'k'.repeat(101),
+      }).expect(400);
+    });
+
+    it('cancel: a repeat from someone who may not cancel is refused (403)', async () => {
+      const created = await requestApproval(
+        users.member,
+        await makeApprovable(),
+        approvalBody(),
+      ).expect(201);
+      const key = { 'Idempotency-Key': randomUUID() };
+      await send(
+        'post',
+        users.member,
+        `/approvals/${created.body.id}/cancel`,
+        undefined,
+        key,
+      ).expect(200);
+      await send(
+        'post',
+        users.peer,
+        `/approvals/${created.body.id}/cancel`,
+        undefined,
+        key,
+      ).expect(403);
+    });
+
+    it('complete with a hand-off: a repeat replays the result, with one approval and one move', async () => {
+      const { reviewId, taskId } = await reviewOn();
+      const payload = {
+        status: 'PASSED',
+        summary: 'Ready for sign-off',
+        approverId: users.manager2.id,
+        approvalDueAt: FUTURE(),
+      };
+      const key = { 'Idempotency-Key': randomUUID() };
+
+      const first = await send(
+        'post',
+        users.peer,
+        `/reviews/${reviewId}/complete`,
+        payload,
+        key,
+      ).expect(200);
+      const afterFirst = await taskState(taskId);
+      const second = await send(
+        'post',
+        users.peer,
+        `/reviews/${reviewId}/complete`,
+        payload,
+        key,
+      ).expect(200);
+
+      expect(second.body).toEqual(first.body);
+      expect(first.body.approval).toMatchObject({ status: 'PENDING' });
+      expect(await approvalRows(taskId)).toHaveLength(1);
+      expect(await taskState(taskId)).toEqual(afterFirst);
+      expect((await eventsOf(taskId)).map((e) => e.eventType)).toEqual([
+        'task.review_requested',
+        'task.review_completed',
+        'task.approval_requested',
+        'task.status_changed',
+      ]);
+      expect(await noticesOf(users.manager2.id, first.body.approval.id)).toHaveLength(1);
+    });
+
+    it('complete: the key with other details is 409; without a key a repeat is review_not_pending', async () => {
+      const { reviewId } = await reviewOn();
+      const key = { 'Idempotency-Key': randomUUID() };
+      await send(
+        'post',
+        users.peer,
+        `/reviews/${reviewId}/complete`,
+        { status: 'PASSED', summary: 'ok' },
+        key,
+      ).expect(200);
+      await send(
+        'post',
+        users.peer,
+        `/reviews/${reviewId}/complete`,
+        { status: 'FAILED', summary: 'ok' },
+        key,
+      ).expect(409);
+      const plain = await complete(users.peer, reviewId, {
+        status: 'PASSED',
+        summary: 'ok',
+      }).expect(409);
+      expect(plain.body.error).toBe('review_not_pending');
+      expect((await reviewRow(reviewId)).status).toBe('PASSED');
+    });
+
+    it('complete: a repeat from someone who is not the reviewer is refused (403); a bad key is 400', async () => {
+      const { reviewId } = await reviewOn();
+      const key = { 'Idempotency-Key': randomUUID() };
+      const payload = { status: 'PASSED', summary: 'ok' };
+      await send(
+        'post',
+        users.peer,
+        `/reviews/${reviewId}/complete`,
+        payload,
+        key,
+      ).expect(200);
+      await send(
+        'post',
+        users.member,
+        `/reviews/${reviewId}/complete`,
+        payload,
+        key,
+      ).expect(403);
+
+      const other = await reviewOn();
+      await send('post', users.peer, `/reviews/${other.reviewId}/complete`, payload, {
+        'Idempotency-Key': '',
+      }).expect(400);
+      expect((await reviewRow(other.reviewId)).status).toBe('PENDING');
+    });
+
+    it('complete: two simultaneous copies of one request both get the one result', async () => {
+      const { reviewId, taskId } = await reviewOn();
+      const payload = {
+        status: 'PASSED',
+        summary: 'Ready',
+        approverId: users.manager2.id,
+        approvalDueAt: FUTURE(),
+      };
+      const key = { 'Idempotency-Key': randomUUID() };
+
+      const results = await Promise.all([
+        send('post', users.peer, `/reviews/${reviewId}/complete`, payload, key),
+        send('post', users.peer, `/reviews/${reviewId}/complete`, payload, key),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results[1].body).toEqual(results[0].body);
+      expect(await approvalRows(taskId)).toHaveLength(1);
+    });
+  });
+
+  describe('pendingApproval on GET /tasks/{id} (run 3)', () => {
+    const getTask = (user: TestUser, id: string) => send('get', user, `/tasks/${id}`);
+
+    it('shows the waiting request, then null once it is decided or cancelled', async () => {
+      const id = await makeApprovable();
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+
+      const created = await requestApproval(users.member, id, approvalBody()).expect(201);
+      for (const who of [users.member, users.projectViewer, users.admin]) {
+        const res = await getTask(who, id).expect(200);
+        expect(res.body.pendingApproval).toMatchObject({
+          id: created.body.id,
+          taskId: id,
+          status: 'PENDING',
+          approverId: users.manager2.id,
+          decisions: [],
+        });
+      }
+
+      await cancelApproval(users.member, created.body.id).expect(200);
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+
+      const again = await requestApproval(users.member, id, approvalBody()).expect(201);
+      await send('post', users.manager2, `/approvals/${again.body.id}/decisions`, {
+        decision: 'APPROVED',
+      }).expect(200);
+      expect(
+        (await getTask(users.member, id).expect(200)).body.pendingApproval,
+      ).toBeNull();
+    });
+
+    it('shows the request made by the review hand-off', async () => {
+      const { reviewId, taskId } = await reviewOn();
+      const handed = await handOff(reviewId).expect(200);
+      const res = await getTask(users.member, taskId).expect(200);
+      expect(res.body.pendingApproval.id).toBe(handed.body.approval.id);
+    });
+
+    it('is not added to other task routes, and outsiders still get 403', async () => {
+      const id = await makeApprovable();
+      await requestApproval(users.member, id, approvalBody()).expect(201);
+      const list = await send(
+        'get',
+        users.member,
+        `/tasks?projectId=${projectId}`,
+      ).expect(200);
+      const item = list.body.data.find((t: { id: string }) => t.id === id);
+      expect(item).toBeDefined();
+      expect(item).not.toHaveProperty('pendingApproval');
+      await getTask(users.outsider, id).expect(403);
     });
   });
 });

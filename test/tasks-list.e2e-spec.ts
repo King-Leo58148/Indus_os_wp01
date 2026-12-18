@@ -255,6 +255,7 @@ describe('Tasks: list (e2e)', () => {
 
   afterAll(async () => {
     const ids = createdUserIds;
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });

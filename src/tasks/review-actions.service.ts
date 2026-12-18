@@ -31,8 +31,16 @@ import {
 } from './dto/reviews.dto';
 import { ApprovalResponseDto } from './dto/approvals.dto';
 import { toReview, toReviewComment } from './review.mapper';
+import {
+  checkIdempotencyKey,
+  lostRace,
+  replayStored,
+  requestHashOf,
+  storeResponse,
+} from './idempotency';
 
 const COMMENT_ENDPOINT = 'POST /reviews/{id}/comments';
+const COMPLETE_ENDPOINT = 'POST /reviews/{id}/complete';
 const MAX_KEY_LENGTH = 100;
 const DEFAULT_LIMIT = 50;
 
@@ -65,13 +73,16 @@ export class ReviewActionsService {
    * Records the outcome. Only the named reviewer may do it; an admin may too,
    * and that is audited as an override (matrix C4). A decided review never
    * changes again (O-7). Nothing else happens to the task here.
+   * With an Idempotency-Key, a repeat of the same request returns the first
+   * result, although the review is no longer pending.
    */
   async complete(
     user: AuthenticatedUser,
     id: string,
     dto: CompleteReviewDto,
-    { sourceIp }: ReviewActionOptions = {},
+    { idempotencyKey, sourceIp }: ReviewActionOptions = {},
   ): Promise<CompleteReviewResultDto> {
+    checkIdempotencyKey(idempotencyKey);
     const review = await this.load(id);
     const access = await this.access.resolve(user, review.task.projectId);
     if (!access.isAdmin && !access.permissions.has('review.complete')) {
@@ -81,51 +92,92 @@ export class ReviewActionsService {
     if (override && !access.isAdmin) {
       throw new ForbiddenException('Only the named reviewer can complete this review');
     }
+    // Permission comes first, so a repeat is refused once access is lost.
+    const requestHash = requestHashOf([
+      id,
+      dto.status,
+      dto.summary,
+      dto.approverId ?? null,
+      dto.approvalDueAt ?? null,
+    ]);
+    const replay = (key: string) =>
+      replayStored<CompleteReviewResultDto>(
+        this.prisma,
+        user.userId,
+        COMPLETE_ENDPOINT,
+        key,
+        requestHash,
+      );
+    if (idempotencyKey) {
+      const earlier = await replay(idempotencyKey);
+      if (earlier) return earlier;
+    }
     this.assertPending(review);
     const handOff = await this.planHandOff(user, access, review, dto);
 
     let approval: ApprovalResponseDto | null = null;
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const now = new Date();
-      // The status is checked again in the write: two completions cannot both win.
-      const changed = await tx.review.updateMany({
-        where: { id, status: ReviewStatus.PENDING },
-        data: {
-          status: dto.status,
-          summary: dto.summary,
-          completedAt: now,
-          completedBy: user.userId,
-        },
-      });
-      if (changed.count !== 1) throw this.notPending();
-      const row = await tx.review.findUniqueOrThrow({ where: { id } });
-      const response = toReview(row);
-      await tx.activityEvent.create({
-        data: {
-          orgId: review.task.orgId,
-          entityType: 'task',
-          entityId: review.taskId,
-          actorId: user.userId,
-          eventType: 'task.review_completed',
-          beforeJson: { status: review.status },
-          afterJson: response as unknown as Prisma.InputJsonObject,
-          metadata: { reviewId: id, override },
-        },
-      });
-      // The hand-off is part of this transaction: the outcome, the approval
-      // request and the move to Awaiting Approval are saved together or not at all.
-      if (handOff) {
-        // The gates see this review's outcome, as it is saved above (PR 6.3).
-        await this.gates.assertReadyForApproval(tx, review.task);
-        approval = await this.approvals.handOff(tx, {
-          task: review.task,
-          requestedBy: user.userId,
-          reviewId: id,
-          ...handOff,
+    let updated: ReviewResponseDto;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        const now = new Date();
+        // The status is checked again in the write: two completions cannot both win.
+        const changed = await tx.review.updateMany({
+          where: { id, status: ReviewStatus.PENDING },
+          data: {
+            status: dto.status,
+            summary: dto.summary,
+            completedAt: now,
+            completedBy: user.userId,
+          },
         });
+        if (changed.count !== 1) throw this.notPending();
+        const row = await tx.review.findUniqueOrThrow({ where: { id } });
+        const response = toReview(row);
+        await tx.activityEvent.create({
+          data: {
+            orgId: review.task.orgId,
+            entityType: 'task',
+            entityId: review.taskId,
+            actorId: user.userId,
+            eventType: 'task.review_completed',
+            beforeJson: { status: review.status },
+            afterJson: response as unknown as Prisma.InputJsonObject,
+            metadata: { reviewId: id, override },
+          },
+        });
+        // The hand-off is part of this transaction: the outcome, the approval
+        // request and the move to Awaiting Approval are saved together or not at all.
+        if (handOff) {
+          // The gates see this review's outcome, as it is saved above (PR 6.3).
+          await this.gates.assertReadyForApproval(tx, review.task);
+          approval = await this.approvals.handOff(tx, {
+            task: review.task,
+            requestedBy: user.userId,
+            reviewId: id,
+            ...handOff,
+          });
+        }
+        if (idempotencyKey) {
+          const result: CompleteReviewResultDto = { ...response, approval };
+          await storeResponse(
+            tx,
+            user.userId,
+            COMPLETE_ENDPOINT,
+            idempotencyKey,
+            requestHash,
+            result,
+          );
+        }
+        return response;
+      });
+    } catch (err) {
+      // The same request arrived twice at once and the other copy won.
+      if (idempotencyKey && lostRace(err, 'review_not_pending')) {
+        const earlier = await replay(idempotencyKey);
+        if (earlier) return earlier;
       }
-      return response;
-    });
+      throw err;
+    }
 
     await this.audit(user, override ? 'REVIEW_COMPLETED_OVERRIDE' : 'REVIEW_COMPLETED', {
       id,

@@ -186,11 +186,13 @@ describe('Tasks: approval decisions (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
     await prisma.taskApprovalDecision.deleteMany({
       where: { approval: { task: { orgId } } },
     });
     await prisma.taskApprovalRequest.deleteMany({ where: { task: { orgId } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });
@@ -413,6 +415,98 @@ describe('Tasks: approval decisions (e2e)', () => {
           expect([404, 405]).toContain(r.status);
         }
       }
+      expect(await decisionRows(approvalId)).toHaveLength(1);
+    });
+  });
+
+  describe('POST /approvals/{id}/decisions: Idempotency-Key', () => {
+    const decideWithKey = (user: TestUser, id: string, payload: object, key: string) =>
+      send('post', user, `/approvals/${id}/decisions`, payload, {
+        'Idempotency-Key': key,
+      });
+
+    it('replays the first result for a repeat, adding no second decision or move', async () => {
+      const { taskId, approvalId } = await seed();
+      const key = randomUUID();
+      const payload = { decision: 'CHANGES_REQUESTED', comment: 'Fix the docs' };
+
+      const first = await decideWithKey(users.manager2, approvalId, payload, key).expect(
+        200,
+      );
+      const afterFirst = await taskState(taskId);
+      const second = await decideWithKey(users.manager2, approvalId, payload, key).expect(
+        200,
+      );
+
+      expect(second.body).toEqual(first.body);
+      expect(await decisionRows(approvalId)).toHaveLength(1);
+      expect(await taskState(taskId)).toEqual(afterFirst);
+      expect(afterFirst.status).toBe('In Progress');
+      expect(
+        await prisma.activityEvent.count({
+          where: { entityId: taskId, eventType: 'task.approval_decided' },
+        }),
+      ).toBe(1);
+    });
+
+    it('answers 409 when the key is reused with other details', async () => {
+      const { approvalId } = await seed();
+      const key = randomUUID();
+      await decideWithKey(
+        users.manager2,
+        approvalId,
+        { decision: 'APPROVED' },
+        key,
+      ).expect(200);
+      await decideWithKey(
+        users.manager2,
+        approvalId,
+        { decision: 'REJECTED', comment: 'no' },
+        key,
+      ).expect(409);
+      expect(await decisionRows(approvalId)).toHaveLength(1);
+    });
+
+    it('without a key, a repeat is still 409 approval_not_pending', async () => {
+      const { approvalId } = await seed();
+      await decide(users.manager2, approvalId, { decision: 'APPROVED' }).expect(200);
+      await decide(users.manager2, approvalId, { decision: 'APPROVED' }).expect(409);
+    });
+
+    it('refuses a repeat from someone who may not decide (403), and a bad key (400)', async () => {
+      const { approvalId } = await seed();
+      const key = randomUUID();
+      await decideWithKey(
+        users.manager2,
+        approvalId,
+        { decision: 'APPROVED' },
+        key,
+      ).expect(200);
+      await decideWithKey(users.member, approvalId, { decision: 'APPROVED' }, key).expect(
+        403,
+      );
+      const fresh = await seed();
+      await decideWithKey(
+        users.manager2,
+        fresh.approvalId,
+        { decision: 'APPROVED' },
+        'k'.repeat(101),
+      ).expect(400);
+      expect(await approvalStatus(fresh.approvalId)).toBe('PENDING');
+    });
+
+    it('two simultaneous copies of one request both get the one result', async () => {
+      const { approvalId } = await seed();
+      const key = randomUUID();
+      const payload = { decision: 'APPROVED' };
+
+      const results = await Promise.all([
+        decideWithKey(users.manager2, approvalId, payload, key),
+        decideWithKey(users.manager2, approvalId, payload, key),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results[1].body).toEqual(results[0].body);
       expect(await decisionRows(approvalId)).toHaveLength(1);
     });
   });

@@ -189,6 +189,7 @@ describe('Tasks: gate rules (e2e)', () => {
     await prisma.taskApprovalRequest.deleteMany({ where: { task: { orgId } } });
     await prisma.gateRule.deleteMany({ where: { project: { orgId } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });
