@@ -167,3 +167,12 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 ### Idempotency-Key on gate skips and list create
 - Branch `feature/idempotency-gate-skips-lists`, from `7749e7c`. No migration. Optional `Idempotency-Key` on `POST /tasks/{id}/gate-skips` and `POST /projects/{id}/lists`; approval `updatedAt` recorded in the decisions file. If-Match on the gate-rules PUT is left for the lead.
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_g1`): schema diff 0; lint, format, typecheck, build clean; unit 631; e2e 720 (17 suites; 10 new cases). Mutation: disabling the gate-skip replay fails 3 e2e tests.
+
+### Snapshots and README
+- #45 (snapshot 4) and #48 (snapshot 5) were merged into `main` by someone else, not by me.
+- PR #52 (README update for the tasks module, docs only) merged into `feature/tasks-remaining` at `cf25453`, CI green. Checks: unit 631; e2e 720 on throwaway database `indus_readme`.
+
+### Merge `main` into `feature/tasks-remaining`
+- `main` had #49 (approval bottlenecks report), #50 (docs) and #51 (RFC 7807 problem+json errors), all by others. Branch `docs/sync-main-into-tasks-remaining`, from `cf25453`, merges `main` in.
+- One conflict, in the README notification note: kept `main`'s text and corrected it to the code (approval and gate-skip notices are sent directly through `INotificationPublisher`; no Developer 2 contracts PR exists). README §9 and the decisions file now record problem+json errors.
+
