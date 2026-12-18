@@ -287,7 +287,7 @@ All are temporary defaults unless marked approved. None is confirmed by the lead
 
 ### Style (Q20 default: the code wins over documents 03 and the API file)
 - Field names are camelCase, not snake_case. Enum values in the API are upper case (`HIGH`, `TECHNICAL`), not lower case.
-- Errors use the existing envelope (`success`, `statusCode`, `error`, `message`, ...), not problem+json. Unknown fields give 400 (global validation); the rules that document 05 tests give 422.
+- **SUPERSEDED** (main PR #51, 18 Dec 2026; see the section at the end): Errors use the existing envelope (`success`, `statusCode`, `error`, `message`, ...), not problem+json. Unknown fields give 400 (global validation); the rules that document 05 tests give 422.
 - Lists use cursor pagination (`limit`, `cursor`, `next_cursor`), as the PDF requires. The plan's `page`/`pageSize` default was replaced.
 - Permission codes are document style (`task.read`), not the `users:manage` style.
 
@@ -499,3 +499,10 @@ The lead's PDF asks that retryable POSTs take an `Idempotency-Key` or have a nat
 - The permission check comes before the replay (403 once access is lost). Without a key, nothing changes: a retry makes a second skip or list.
 - List create keeps its checks in the same order as before (missing project 404, archived project 409, then permission), so a retry that arrives after the project was archived gets 409 `project_archived`, not the first response.
 - Not in the API file: neither route is in it (gate skips are gap G2; lists come from document 03).
+
+## Error format is now RFC 7807 problem+json (recorded 18 Dec 2026)
+
+- `main` PR #51 (shared error filter, not my change) replaced the envelope with problem+json: `{type: "about:blank", title, status, detail, instance, error, message, timestamp}`, `Content-Type: application/problem+json`. `success`, `statusCode` and `path` are gone. The business code stays in `error` (`version_conflict`, `approval_required`, ...), and `message` mirrors `detail`.
+- This matches document 03 and the API file, so the Q20 default "current error format" no longer applies to errors. Merged into `feature/tasks-remaining` with `main`; the task e2e suites pass with it (they read `error` and the status code).
+- Status codes are unchanged (400, 403, 404, 409, 422, 428).
+

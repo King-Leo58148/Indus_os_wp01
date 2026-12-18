@@ -1,6 +1,8 @@
-# Indus OS — WP-01 (Core Infrastructure, Identity and Governance)
+# Indus OS backend: WP-01 (Core Infrastructure, Identity and Governance) and the Indus PM tasks module
 
-Backend for Developer 1's work package: platform foundation, identity/auth, sessions, RBAC/scope guards. NestJS + Prisma + PostgreSQL.
+One NestJS modular monolith (TypeScript, Prisma 5, PostgreSQL, Jest). It holds:
+- **WP-01 (Developer 1):** platform foundation, identity/auth, sessions, RBAC/scope guards, notifications, documents, audit, webhooks, reporting counts, search, communication.
+- **Indus PM tasks module (Developer 2):** Indus PM is the internal project and workflow platform for Indus Dynamics (PRD, document 01). The tasks module (`src/tasks/`, with project access and the minimum project endpoints in `src/projects/`) covers tasks, status transitions, cancel and reopen, assignments with history, reviews, approvals, gate rules and gate skips. See §8 to §12.
 
 This README covers everything needed to get the service running locally and to test it through Postman. **Keep this file up to date — whenever a new endpoint or Postman request is added, update the relevant section below.**
 
@@ -22,6 +24,7 @@ This README covers everything needed to get the service running locally and to t
    ```
 
 2. **Configure environment** — copy `.env.example` to `.env` and fill in `DATABASE_URL` and `JWT_SECRET`. Never commit `.env`.
+   Variables in `.env.example` (names only): `NODE_ENV`, `PORT`, `API_PREFIX`, `DATABASE_URL`, `JWT_SECRET`, `JWT_ACCESS_TTL_SECONDS`, `JWT_REFRESH_TTL_SECONDS`, `MAX_FAILED_LOGIN_ATTEMPTS`, `LOCKOUT_DURATION_MINUTES`, `PASSWORD_RESET_TTL_MINUTES`, `INVITATION_TTL_HOURS`, `EMAIL_PROVIDER`, `BREVO_API_KEY`, `EMAIL_FROM`, `STORAGE_PROVIDER`, `STORAGE_LOCAL_DIR`, `STORAGE_MAX_FILE_SIZE_MB`, `STORAGE_ALLOWED_MIME_TYPES`, `GITHUB_WEBHOOK_SECRET`. `API_PREFIX` defaults to `api/v1`.
    ```powershell
    Copy-Item .env.example .env
    ```
@@ -37,6 +40,8 @@ This README covers everything needed to get the service running locally and to t
    - Four roles: `SUPER_ADMIN` and `MANAGER` (privileged — MFA required), `EMPLOYEE` and `VIEWER` (standard, no MFA required by default)
    - One seeded admin user: `admin@indus-os.local` / `IndusAdmin!2026` (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` env vars before seeding if you want different credentials)
    - For the Projects/Tasks module's own grants (`project.*`, `task.*`, `workflow.*`, etc.), also run `npx ts-node prisma/seed-access.ts` and `npx ts-node prisma/seed-tasks.ts` after the main seed.
+   - `seed-tasks.ts` adds the organisation, the task types (Feature, Bug, Task, Release), the default workflow with its statuses, and the transition rules. Both scripts only add what is missing, so they are safe to run again; run `seed-tasks.ts` again after a migration that adds transition rules.
+   - `npm run prisma:migrate` runs `prisma migrate dev`, which can create a new migration when `schema.prisma` has changed. To apply the existing migrations only, use `npx prisma migrate deploy` (what CI runs).
 
 4. **Run the dev server**
    ```powershell
@@ -114,13 +119,13 @@ All routes are prefixed `/api/v1`.
 >
 > **Note:** `task_comments` (FR-3.5) is threaded one level via `parentId` and soft-deleted via `deletedAt` (filtered out of `GET /tasks/:id/comments`, never hard-deleted). There is no `task.comment.edit.any` permission in the matrix, so editing is author-only regardless of role — not even `SUPER_ADMIN` can edit someone else's comment, only delete it (`task.comment.delete.any`). No notification or webhook fires on comment create — FR-10's trigger list doesn't include one.
 
-> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
+> **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`, `approval.requested`, `approval.decided`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
 
-> **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval-requested/decided notifications are wired: `approval.requested`/`approval.decided` are in `DomainEventName`, and `EVENT_NOTIFICATION_MAP` routes them to the approver/requester respectively (not the event's `actorId` — see the note on `EVENT_NOTIFICATION_MAP`'s `recipientUserId` below). Dev 2 hasn't started emitting either event yet (his contracts PR is pending) — once he does, with a payload carrying `approverId`/`requestedBy`, this fires for real. Criteria-change, gate-skipped and SLA-breach triggers from FR-10 are still **not** built: acceptance criteria doesn't exist in the schema at all, and gate-skip/SLA-breach notification triggers aren't wired regardless.
+> **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval and gate-skip notices are sent today, but by the tasks module calling `INotificationPublisher` directly, not through domain events: the approver gets `APPROVAL_REQUEST` when approval is requested; the requester gets `PROJECT_UPDATE` when it is decided; on cancel, the approver and requester (except the actor) get `PROJECT_UPDATE`; on a gate skip, the assignee, reviewer and creator (except the actor) get `PROJECT_UPDATE`. `approval.requested`/`approval.decided` are now in `DomainEventName` with `EVENT_NOTIFICATION_MAP` entries (Dev 1 added both together, since the map's `Record<DomainEventName, …>` type won't compile with one and not the other), routed to the approver/requester — see the `recipientUserId` note below. Once Dev 2 switches to emitting them (per the leadership plan's event-flow table, §5: Dev 2 produces, Dev 1 consumes), his direct calls for those come out so nobody is notified twice. Criteria-change and SLA-breach triggers are **not** built: acceptance criteria don't exist in the schema, and there is no SLA escalation.
 >
 > **Note:** `EVENT_NOTIFICATION_MAP`'s mapping functions can set `recipientUserId` to route a notification to someone other than `event.actorId` — necessary because `actorId` is "who performed the action," which is wrong for events about someone *else* (an assignment's assignee, an approval's approver/requester). Before this, every mapped event notified the actor regardless — e.g. `document.approved` told the approver they'd approved it, and cancelling someone's task told the canceller. Current routing: `task.assigned` → `payload.assigneeId`; `approval.requested` → `payload.approverId`; `approval.decided` → `payload.requestedBy` (category `APPROVAL_DECIDED`, migration `20261218180000_add_approval_decided_category`); `document.approved` → `payload.ownerUserId`; `task.cancelled`/`task.reopened` → the first of `payload.assigneeId`, `payload.createdBy` who isn't the actor (so a lead cancelling notifies the assignee, an assignee cancelling their own task notifies its creator), falling back to the actor only if they're both. Everything else still notifies the actor. Dev 2 hasn't started emitting `task.assigned` or the approval pair yet.
 
-> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` treats `event.actorId` as the notification recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
+> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` notifies `event.actorId` unless the map entry names another recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
 
 > **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module
@@ -273,7 +278,7 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `discussionId` | Auto-captured from `Create Discussion`'s response |
 | `meetingId` | Auto-captured from `Create Meeting`'s response |
 | `actionItemId` | Auto-captured from `Add Action Item`'s response |
-| `taskId` | Set manually — no `Create Task` request exists in this collection yet (tasks are Dev 2's endpoints, undocumented here); create one via `POST /tasks` directly or point at an existing task's id |
+| `taskId` | Set manually — no `Create Task` request exists in this collection yet (the tasks endpoints are listed in §9, not in Postman); create one via `POST /tasks` directly or point at an existing task's id |
 | `commentId` | Auto-captured from `Create Task Comment`'s response |
 | `githubWebhookSecret` | Set manually to the same value as the server's `GITHUB_WEBHOOK_SECRET` env var — the request's pre-request script signs the body with it, exactly as GitHub would |
 
@@ -335,3 +340,97 @@ When you add or change an endpoint, Postman request, or collection variable:
 - Update the table in §3 (API surface).
 - Update §6.1 if you added/removed/renamed a saved Postman request.
 - Update §6.4 if the recommended test flow changes.
+
+---
+
+## 8. Checks and tests
+
+The same steps CI runs (`.github/workflows/ci.yml`):
+
+```bash
+npx prisma generate
+npx prisma migrate deploy        # needs DATABASE_URL
+npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+npm run lint
+npm run format:check
+npm run typecheck
+npm run build                    # then dist/main.js must exist
+npm test                         # unit tests (*.spec.ts)
+npm run test:e2e                 # e2e tests (test/*.e2e-spec.ts), need a database
+```
+
+The e2e tests write to the database, so use a throwaway Postgres, never a shared one or the one in `.env`. For example, with Docker (data kept in memory, removed afterwards):
+
+```bash
+docker run -d --name indus-e2e-tmp --tmpfs /var/lib/postgresql/data \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=indus_e2e \
+  -p 127.0.0.1:55432:5432 postgres:16-alpine
+export DATABASE_URL="postgresql://postgres@127.0.0.1:55432/indus_e2e?schema=public"
+export JWT_SECRET=<any local test value>
+npx prisma migrate deploy
+npm run test:e2e
+docker rm -f -v indus-e2e-tmp
+```
+
+The e2e suites set up their own data (most call `seedTasks` from `prisma/seed-tasks.ts`), so no manual seeding is needed.
+
+---
+
+## 9. Indus PM tasks module: endpoints
+
+All under `/api/v1`. Permissions are checked on the server per project (`ProjectAccessService`); admins see every project, everyone else only projects they are a member of. Swagger (`/api/docs`) has the full request and response shapes.
+
+| Area | Routes |
+|---|---|
+| Tasks | `POST /tasks`, `GET /tasks` (cursor pages), `GET /tasks/{id}` (`?include=recentActivity`; includes `pendingApproval`), `PATCH /tasks/{id}`, `DELETE /tasks/{id}` (soft delete, 204; refused with 409 `open_subtasks`) |
+| Transitions | `POST /tasks/{id}/transitions` |
+| Cancel and reopen | `POST /tasks/{id}/cancel`, `POST /tasks/{id}/reopen` (a reason is required) |
+| Reviewer | `PATCH /tasks/{id}/reviewer` (a reason is required) |
+| Assignments | `POST /tasks/{id}/assignments` (a reason is required), `GET /tasks/{id}/assignments` (history, newest first) |
+| Reviews | `POST /tasks/{id}/reviews`, `GET /tasks/{id}/reviews`, `GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/complete`, `POST /reviews/{id}/cancel`, `POST /reviews/{id}/comments`, `GET /reviews/{id}/comments` |
+| Approvals | `POST /tasks/{id}/approvals`, `GET /tasks/{id}/approvals`, `GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/decisions`, `POST /approvals/{id}/cancel` |
+| Gate rules | `GET /projects/{id}/gate-rules`, `PUT /projects/{id}/gate-rules` |
+| Gate skips | `POST /tasks/{id}/gate-skips` (a reason is required) |
+| Projects, members, lists | `POST /projects`, `GET /projects/{id}/members`, `POST /projects/{id}/members`, `POST /projects/{id}/lists` |
+
+**If-Match** (required: 428 when missing, 409 `version_conflict` when stale): send the task `version` you last read on `PATCH /tasks/{id}`, `DELETE /tasks/{id}`, `PATCH /tasks/{id}/reviewer`, `POST /tasks/{id}/transitions`, `/cancel`, `/reopen` and `/assignments`.
+
+**Idempotency-Key** (optional, 1 to 100 characters): on `POST /tasks`, `/transitions`, `/cancel`, `/reopen`, `POST /tasks/{id}/reviews`, `/reviews/{id}/complete`, `/reviews/{id}/comments`, `POST /tasks/{id}/approvals`, `/approvals/{id}/decisions`, `/approvals/{id}/cancel`, `/tasks/{id}/gate-skips` and `/projects/{id}/lists`. The same key with the same request returns the first response and writes nothing again; the same key with other details is 409.
+
+Every state change writes its activity event in the same transaction as the change; audit entries are written just after. Errors use RFC 7807 problem+json (see the note in §3); the business code is in `error` (for example `version_conflict`). Other differences from the API documents (camelCase fields, `/transitions` instead of `/status`, extra routes) are recorded in `docs/developer-2-decisions.md`.
+
+---
+
+## 10. Migrations
+
+- Prisma applies the folders in `prisma/migrations/` in name order, and each name starts with a timestamp. A new migration must sort after the last one.
+- Never edit a migration that has been applied; add a new one.
+- One migration PR at a time: merge it (with green CI and the schema diff check at 0) before the next migration PR branches off, so two branches never add migrations with clashing order or changes.
+
+---
+
+## 11. Status (Indus PM tasks module)
+
+**Built:** tasks (create, read, list, update, soft delete), status transitions with the review, QA and approval gates before Done, cancel and reopen, reviewer change, assignments with history, reviews (create, complete, cancel, comments), approvals (request, decide, cancel, hand-off from a passed review), gate rules per project and task type, gate skips, Idempotency-Key and If-Match as above, and the minimum project endpoints (create project, list and add members, create lists).
+
+**Not built:**
+
+| Item | Why |
+|---|---|
+| Subtasks (`/tasks/{id}/subtasks`) | waiting on the assignment notification call sites, which are not in `main` yet; owner to be confirmed |
+| Task history (`/tasks/{id}/history`) | owner to be confirmed |
+| Acceptance criteria and change requests | owner to be confirmed; also open questions on who may unlock criteria and mark them met |
+| QA event consumer (`qa.completed`) | the event's fields and storage are open questions for the technical lead; no QA producer exists yet |
+| Assignment notifications and the `task.assigned` event | the event subscriber sends a domain event's notice to the actor, not the new assignee; owner to be confirmed |
+| Organisation, HR, full projects module, SLA escalation, any-of approvers | out of the confirmed scope or deferred by the technical lead |
+
+Waiting on someone else: the subtasks, history, criteria and notification items above (owner to be confirmed), and the open questions for the technical lead listed in `docs/developer-2-decisions.md`.
+
+---
+
+## 12. Developer 2 documents
+
+- [docs/developer-2-decisions.md](docs/developer-2-decisions.md): decisions, temporary defaults, deviations from the documents, and open questions.
+- [docs/PROGRESS.md](docs/PROGRESS.md): progress log, PR by PR, with the checks run.
+- The five Indus PM specification documents (PRD, database schema, API spec, backlog, permissions matrix) and the API file `indus-pm-tasks-api-v1.yaml` are kept outside this repository.
+
