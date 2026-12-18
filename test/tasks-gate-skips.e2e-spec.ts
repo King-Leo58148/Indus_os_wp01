@@ -193,6 +193,7 @@ describe('Tasks: gate skips (e2e)', () => {
     await prisma.reviewComment.deleteMany({ where: { review: { task: { orgId } } } });
     await prisma.review.deleteMany({ where: { task: { orgId } } });
     await prisma.activityEvent.deleteMany({ where: { orgId } });
+    await prisma.taskAssignment.deleteMany({ where: { task: { orgId } } });
     await prisma.task.deleteMany({ where: { orgId } });
     await prisma.project.deleteMany({ where: { orgId } });
     await prisma.workflow.deleteMany({ where: { orgId } });

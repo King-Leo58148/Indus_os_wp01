@@ -22,6 +22,7 @@ import {
   TaskResponseDto,
 } from './dto/tasks.dto';
 import { toApproval } from './approval.mapper';
+import { recordAssignment } from './task-assignments.service';
 import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
@@ -334,6 +335,16 @@ export class TasksService {
           afterJson: json,
         },
       });
+      // Assignment history starts with the first assignee (D2-04).
+      if (task.assigneeId) {
+        await recordAssignment(tx, {
+          taskId: task.id,
+          previousAssigneeId: null,
+          assigneeId: task.assigneeId,
+          assignedBy: userId,
+          via: 'create',
+        });
+      }
 
       if (repeat.idempotencyKey) {
         await tx.idempotencyKey.create({

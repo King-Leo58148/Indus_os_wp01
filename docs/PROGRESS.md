@@ -139,3 +139,9 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 ### pendingApproval on the task response
 - Branch `feature/tasks-pending-approval`, from `dc105e8`. No migration. `GET /tasks/{id}` adds `pendingApproval` (camelCase, Q20 default); defaults in the decisions file.
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3b`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 617; e2e 685 (16 suites; 3 new cases, plus a new assertion in `tasks-create-read`).
+- PR #42 merged into `feature/tasks-remaining` at `98f9f92`, CI green.
+
+### Assignments with history
+- Branch `feature/tasks-assignments-history`, from `98f9f92`. Migration `20261218160000_add_task_assignments` (additive; SQL and rollback in the PR). `POST` and `GET /tasks/{id}/assignments`; history rows from task create and PATCH too. Defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs; database `indus_r3c` empty, and `indus_r3b` at the previous schema): migration applied on both, schema diff 0 on both; lint, format, typecheck, build clean; unit 631; e2e 710 (17 suites; new suite `tasks-assignments`, 25 tests). Mutation: PATCH not writing history fails a unit test.
+- Blocker for Developer 1: assignment notifications, and the event subscriber that notifies the actor.
