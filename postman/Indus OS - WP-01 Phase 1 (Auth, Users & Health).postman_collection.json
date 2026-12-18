@@ -2515,6 +2515,72 @@
               }
             }
           ]
+        },
+        {
+          "name": "Receive GitHub Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/github",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "github"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"opened\",\n  \"number\": 42,\n  \"pull_request\": {\n    \"html_url\": \"https://github.com/King-Leo58148/Indus_os_wp01/pull/42\",\n    \"title\": \"Example pull request\"\n  },\n  \"repository\": {\n    \"full_name\": \"King-Leo58148/Indus_os_wp01\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Signs the body the same way GitHub does, so this request only works",
+                  "// once {{githubWebhookSecret}} matches the server's GITHUB_WEBHOOK_SECRET.",
+                  "const secret = pm.collectionVariables.get('githubWebhookSecret');",
+                  "const raw = pm.request.body.raw;",
+                  "const signature = 'sha256=' + CryptoJS.HmacSHA256(raw, secret).toString(CryptoJS.enc.Hex);",
+                  "",
+                  "pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: signature });",
+                  "pm.request.headers.upsert({ key: 'X-GitHub-Event', value: 'pull_request' });",
+                  "pm.request.headers.upsert({",
+                  "  key: 'X-GitHub-Delivery',",
+                  "  value: pm.variables.replaceIn('{{$guid}}'),",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('acknowledges the delivery', () => {",
+                  "  pm.expect(pm.response.json()).to.eql({ received: true });",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -2678,6 +2744,10 @@
     },
     {
       "key": "commentId",
+      "value": ""
+    },
+    {
+      "key": "githubWebhookSecret",
       "value": ""
     }
   ]

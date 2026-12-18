@@ -92,6 +92,7 @@ All routes are prefixed `/api/v1`.
 | PATCH | `/webhooks/:id` | Requires `webhook.update` — `{ url?, events?, active? }` |
 | DELETE | `/webhooks/:id` | Requires `webhook.delete` — soft delete + deactivate, 204 |
 | GET | `/webhooks/:id/deliveries` | Requires `webhook.delivery.read` — up to 50 rows, newest first, including failed/retried/dead-lettered attempts |
+| POST | `/webhooks/github` | **Public** (no bearer token — GitHub can't supply one) — verifies `X-Hub-Signature-256` against `GITHUB_WEBHOOK_SECRET`; 401 on a bad/missing signature, 503 if that env var isn't set. On success, upserts the `github` row in `integration_connections` (`status: CONNECTED`, `lastSyncedAt`) |
 | GET | `/reports/workload` | Requires `report.workload.read` — raw task counts per assignee by status category (`notStarted/active/done/closed/total`). Operational counts only, not a scoring formula; see note below |
 | GET | `/reports/project-health` | Requires `report.project_health.read` — raw per-project counts (`totalTasks/activeTasks/doneTasks/overdueTasks`). Same scope note applies |
 | GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
@@ -113,6 +114,8 @@ All routes are prefixed `/api/v1`.
 > **Note:** Every registered, active webhook subscribed to an emitted domain event (`task.assigned`, `task.submitted`, `task.reviewed`, `task.qa_requested`, `qa.completed`, `task.completed`, `task.reopened`, `task.cancelled`, `document.approved`, `github.pull_request.updated`) gets a signed delivery attempt — `WebhookDispatcherService` subscribes to `EventBusService` directly. A failed delivery is retried by `WebhookRetryService` on a 1m/5m/30m/2h backoff (5 attempts total) before being left as a dead letter (`success: false`, `nextRetryAt: null`), visible via `GET /webhooks/:id/deliveries`. Signature: `X-Indus-Signature: sha256=<hmac-sha256 of the JSON body, keyed with the webhook's secret>`.
 
 > **Note:** Notification categories and routing (MVP PRD FR-10): `task.reopened`/`task.cancelled` now notify (previously `TaskTransitionsService` changed the status with no notification at all — `NotificationCategory.TASK_REOPENED`/`TASK_CANCELLED`, migration `20261217232655_add_task_reopened_cancelled_categories`). Every notification also routes to email via `IEmailSender` (`CONTRACTS_TOKENS.EMAIL_SENDER`) unless the recipient has put that category in `emailOptOutCategories`. `ConsoleEmailSenderService` is still the only implementation — it logs instead of sending, so this is routing/wiring, not a live mail provider. Approval-requested/decided, criteria-change, gate-skipped and SLA-breach triggers from FR-10 are **not** built — approvals, acceptance criteria and gate rules don't exist in this codebase yet (Phase 2).
+
+> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` treats `event.actorId` as the notification recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
 
 > **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module
@@ -262,6 +265,7 @@ Defined on the collection itself (`.resources/definition.yaml`):
 | `actionItemId` | Auto-captured from `Add Action Item`'s response |
 | `taskId` | Set manually — no `Create Task` request exists in this collection yet (tasks are Dev 2's endpoints, undocumented here); create one via `POST /tasks` directly or point at an existing task's id |
 | `commentId` | Auto-captured from `Create Task Comment`'s response |
+| `githubWebhookSecret` | Set manually to the same value as the server's `GITHUB_WEBHOOK_SECRET` env var — the request's pre-request script signs the body with it, exactly as GitHub would |
 
 Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you don't need to copy tokens between requests by hand; just run them in order.
 
@@ -305,6 +309,7 @@ Each request already references `{{baseUrl}}` and `{{accessToken}}` etc. — you
 36. **List Task Comments** — confirm it shows up, oldest first.
 37. **Update Task Comment** — only works as the comment's own author; try it as a different user to see the 403.
 38. **Delete Task Comment** — soft delete; re-running **List Task Comments** afterward no longer shows it.
+39. Set `{{githubWebhookSecret}}` first (§6.3) to match the server's `GITHUB_WEBHOOK_SECRET`. **Receive GitHub Webhook** — no `{{accessToken}}` needed (it's a public endpoint); afterward, **List Integrations** (step 23) shows a `github` row with `status: "CONNECTED"`.
 
 > **Note:** Tasks, Reviews, status transitions and reviewer-change (all Dev 2's endpoints) have no Postman requests in this collection at all — only the `task_comments` endpoints above do. That gap pre-dates this change and isn't closed here.
 

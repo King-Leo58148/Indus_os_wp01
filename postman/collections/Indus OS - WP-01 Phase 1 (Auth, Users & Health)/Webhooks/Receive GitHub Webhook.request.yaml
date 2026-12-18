@@ -1,0 +1,44 @@
+$kind: "http-request"
+name: "Receive GitHub Webhook"
+order: 5000
+url: "{{baseUrl}}/webhooks/github"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  type: "json"
+  content: |-
+    {
+      "action": "opened",
+      "number": 42,
+      "pull_request": {
+        "html_url": "https://github.com/King-Leo58148/Indus_os_wp01/pull/42",
+        "title": "Example pull request"
+      },
+      "repository": {
+        "full_name": "King-Leo58148/Indus_os_wp01"
+      }
+    }
+scripts:
+  - type: "beforeRequest"
+    code: |-
+      // Signs the body the same way GitHub does, so this request only works
+      // once {{githubWebhookSecret}} matches the server's GITHUB_WEBHOOK_SECRET.
+      const secret = pm.collectionVariables.get('githubWebhookSecret');
+      const raw = pm.request.body.raw;
+      const signature = 'sha256=' + CryptoJS.HmacSHA256(raw, secret).toString(CryptoJS.enc.Hex);
+
+      pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: signature });
+      pm.request.headers.upsert({ key: 'X-GitHub-Event', value: 'pull_request' });
+      pm.request.headers.upsert({
+        key: 'X-GitHub-Delivery',
+        value: pm.variables.replaceIn('{{$guid}}'),
+      });
+    language: "text/javascript"
+  - type: "afterResponse"
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      pm.test('acknowledges the delivery', () => {
+        pm.expect(pm.response.json()).to.eql({ received: true });
+      });
+    language: "text/javascript"
