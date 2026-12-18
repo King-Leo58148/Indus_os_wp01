@@ -408,3 +408,19 @@ Built to the lead's requirements (`workflow.gate.skip`, mandatory reason, immuta
 - Refused with 409 `open_subtasks` while the task has a subtask that is not deleted and not in a done or closed status (the lead, 18 Dec 2026). The check runs after the version-checked write has locked the task row, in the same transaction. PR 4.1 must lock the parent row when it creates a subtask, so the two cannot race.
 - Activity `task.deleted` and audit `TASK_DELETED`. A deleted task answers 404 everywhere, its reviews and approvals included. Reviews and approval requests are kept (append-only), not cancelled.
 - OPEN (for the lead): `PATCH` lets anyone with `task.update` change `taskTypeId`, which changes which gates apply (for example Feature to Task drops the QA gate). Not changed here; options are to restrict type changes to leads or to refuse them once the task has left Not Started.
+
+## Assignments with history (18 Dec 2026): SKIPPED, needs the lead
+
+Not built. No document defines "assignments with history". Today the assignee is changed with `PATCH /tasks/{id}` (`assigneeId`, needs `task.assign`), and every change is written as a `task.updated` activity event with the old and new assignee. Reading that history is task history (4.3, Developer 1's), which is not built yet. Question for the lead: is this (a) a read endpoint for assignment changes (for example `GET /tasks/{id}/assignments` from the activity events), (b) a separate assignment record (who assigned whom, when, and when it ended; needs a table and a migration), or (c) multiple assignees per task?
+
+## Minimum project endpoints (18 Dec 2026)
+
+The lead asked for the minimum to create a project, add and list members, and create a list (document 03 paths; no bodies are defined there or in the API file). Temporary defaults:
+- `POST /projects` `{name, key, description?}` → 201. Needs `project.create` from an organisation role (admin, manager; `ProjectAccessService.canInOrganisation`, project roles do not count, organisation viewers never). `key`: 2 to 10 capital letters or digits starting with a letter, unique in the organisation (409 `project_key_taken`). The creator is added as the project's ADMIN member, or a manager could not use the project they made.
+- The organisation of a new project: users have no organisation yet, so it follows Developer 1's single-organisation convention (documents and webhooks services): the oldest organisation. To revisit with the organisation work.
+- `GET /projects/{id}/members` (`project.member.read`) → `{data: [{userId, role, fullName}]}` ordered by name. No email, to keep personal data out of lists.
+- `POST /projects/{id}/members` `{userId, role?}` → 201 (`project.member.add`: admin, manager, project admin). Role defaults to MEMBER. The user must exist, not be deleted and be ACTIVE (400). 409 `already_member`. The new member is notified (PROJECT_UPDATE), unless they added themselves.
+- `POST /projects/{id}/lists` `{name, position?}` → 201 (`list.create`: members and up). Without a position the list goes after the last one (0 in an empty project).
+- An archived project refuses new members and lists (409 `project_archived`). A deleted project is 404.
+- Activity events `project.created`, `project.member_added`, `project.list_created`; audit `PROJECT_CREATED`, `PROJECT_MEMBER_ADDED`, `LIST_CREATED`.
+- Not built (not asked): project list, read, update, archive and delete; member removal and role change; list read, update, reorder and delete.

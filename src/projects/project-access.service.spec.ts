@@ -265,3 +265,62 @@ describe('ProjectAccessService.isLead', () => {
     });
   });
 });
+
+describe('ProjectAccessService.canInOrganisation', () => {
+  function setupOrg(granted: boolean) {
+    const prisma = {
+      rolePermission: {
+        findFirst: jest.fn().mockResolvedValue(granted ? { roleId: 'r' } : null),
+      },
+    };
+    return {
+      prisma,
+      service: new ProjectAccessService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it('lets an admin through without reading grants', async () => {
+    const { service, prisma } = setupOrg(false);
+    expect(await service.canInOrganisation(user('SUPER_ADMIN'), 'project.create')).toBe(
+      true,
+    );
+    expect(prisma.rolePermission.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('asks the database for the organisation roles only, not project roles', async () => {
+    const { service, prisma } = setupOrg(true);
+    expect(
+      await service.canInOrganisation(user('MANAGER', 'PROJECT_ADMIN'), 'project.create'),
+    ).toBe(true);
+    expect(prisma.rolePermission.findFirst).toHaveBeenCalledWith({
+      where: {
+        role: { name: { in: ['MANAGER'] }, deletedAt: null },
+        permission: { code: 'project.create' },
+      },
+      select: { roleId: true },
+    });
+  });
+
+  it('refuses when no organisation role holds the grant', async () => {
+    const { service } = setupOrg(false);
+    expect(await service.canInOrganisation(user('EMPLOYEE'), 'project.create')).toBe(
+      false,
+    );
+  });
+
+  it('refuses a write to an organisation viewer whatever the database says', async () => {
+    const { service, prisma } = setupOrg(true);
+    expect(
+      await service.canInOrganisation(user('VIEWER', 'MANAGER'), 'project.create'),
+    ).toBe(false);
+    expect(prisma.rolePermission.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('refuses someone with only project roles', async () => {
+    const { service, prisma } = setupOrg(true);
+    expect(await service.canInOrganisation(user('PROJECT_ADMIN'), 'project.create')).toBe(
+      false,
+    );
+    expect(prisma.rolePermission.findFirst).not.toHaveBeenCalled();
+  });
+});
