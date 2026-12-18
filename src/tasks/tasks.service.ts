@@ -8,7 +8,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, TaskPriority } from '@prisma/client';
+import { Prisma, TaskApprovalStatus, TaskPriority } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { IAuditWriter } from '../contracts/interfaces';
 import { CONTRACTS_TOKENS } from '../contracts/tokens';
@@ -21,6 +21,7 @@ import {
   TaskPageDto,
   TaskResponseDto,
 } from './dto/tasks.dto';
+import { toApproval } from './approval.mapper';
 import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
@@ -123,6 +124,17 @@ export class TasksService {
     await this.access.assertCan(user, task.projectId, 'task.read');
 
     const response = toResponse(task);
+    // Document 03, GET TASK: the waiting approval request, or null. Only for
+    // callers who may read approvals; for anyone else the field is left out.
+    const access = await this.access.resolve(user, task.projectId);
+    if (access.isAdmin || access.permissions.has('approval.read')) {
+      const pending = await this.prisma.taskApprovalRequest.findFirst({
+        where: { taskId: id, status: TaskApprovalStatus.PENDING },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: { decisions: { orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }] } },
+      });
+      response.pendingApproval = pending ? toApproval(pending) : null;
+    }
     if (withRecentActivity) {
       await this.access.assertCan(user, task.projectId, 'activity.read.task');
       const events = await this.prisma.activityEvent.findMany({

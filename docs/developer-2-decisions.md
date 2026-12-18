@@ -468,3 +468,10 @@ Asked by the user, per the API file. Same behaviour as the other routes that tak
 - Without a key, a repeat is still 409 `review_not_pending` or `approval_not_pending`. When two copies with one key arrive at once, the loser waits and gets the winner's response.
 - A stored response is a snapshot: a replay shows the record as it was when first answered.
 - No schema change (the table exists since PR 3.1).
+
+## pendingApproval on the task response (18 Dec 2026)
+
+Asked by the user, per document 03 ("GET TASK (default)" shows `pending_approval`) and the API file's `Task` schema (optional, `Approval` or null). Temporary defaults:
+- The field is named `pendingApproval` (camelCase, the recorded Q20 default for every response field), not `pending_approval`.
+- `GET /tasks/{id}` always includes it: the task's PENDING approval request (one at most, PR 7.1) in the same shape as `GET /approvals/{id}`, or null. It is not added to the list, create, PATCH, transition or other task responses (the API file marks it optional; document 03 shows it only on GET TASK).
+- It needs `approval.read` (granted to the same roles as `task.read` today). A caller without it gets the task without the field, not a 403.

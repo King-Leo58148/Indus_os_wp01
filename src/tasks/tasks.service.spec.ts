@@ -342,3 +342,64 @@ describe('TasksService.list', () => {
     });
   });
 });
+
+describe('TasksService.findOne: pendingApproval', () => {
+  const pending = {
+    id: 'approval-1',
+    taskId: 'task-1',
+    requestedBy: 'user-2',
+    approverId: 'user-3',
+    status: 'PENDING',
+    dueAt: new Date('2027-01-01T00:00:00Z'),
+    createdAt: now,
+    updatedAt: now,
+    decisions: [],
+  };
+  const read = (
+    permissions: string[],
+    isAdmin = false,
+    found: object | null = pending,
+  ) => {
+    const prisma = {
+      task: { findFirst: jest.fn().mockResolvedValue(row) },
+      taskApprovalRequest: { findFirst: jest.fn().mockResolvedValue(found) },
+    };
+    const access = {
+      assertCan: jest.fn(),
+      resolve: jest.fn().mockResolvedValue({
+        isAdmin,
+        isMember: true,
+        permissions: new Set(permissions),
+      }),
+    };
+    const service = new TasksService(prisma as never, access as never, {
+      write: jest.fn(),
+    });
+    return { service, prisma };
+  };
+
+  it('includes the waiting request for a caller with approval.read', async () => {
+    const { service, prisma } = read(['task.read', 'approval.read']);
+
+    const res = await service.findOne(user, 'task-1');
+
+    expect(res.pendingApproval).toMatchObject({ id: 'approval-1', status: 'PENDING' });
+    expect(prisma.taskApprovalRequest.findFirst.mock.calls[0][0].where).toEqual({
+      taskId: 'task-1',
+      status: 'PENDING',
+    });
+  });
+
+  it('is null when nothing waits, and present for an admin', async () => {
+    const { service } = read([], true, null);
+    const res = await service.findOne(user, 'task-1');
+    expect(res).toHaveProperty('pendingApproval', null);
+  });
+
+  it('is left out, and not looked up, without approval.read', async () => {
+    const { service, prisma } = read(['task.read']);
+    const res = await service.findOne(user, 'task-1');
+    expect(res).not.toHaveProperty('pendingApproval');
+    expect(prisma.taskApprovalRequest.findFirst).not.toHaveBeenCalled();
+  });
+});

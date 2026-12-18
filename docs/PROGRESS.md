@@ -134,3 +134,8 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 ### Idempotency-Key on review complete, approval decisions and cancel
 - Branch `feature/tasks-idempotency-actions`, from `2c6fe05`. No migration. Shared helper `src/tasks/idempotency.ts`; defaults in the decisions file.
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3a`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 614; e2e 682 (16 suites; 12 new cases). Mutation: disabling the replay on decisions fails 2 e2e tests.
+- PR #41 merged into `feature/tasks-remaining` at `dc105e8`, CI green.
+
+### pendingApproval on the task response
+- Branch `feature/tasks-pending-approval`, from `dc105e8`. No migration. `GET /tasks/{id}` adds `pendingApproval` (camelCase, Q20 default); defaults in the decisions file.
+- Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs, database `indus_r3b`): migrations applied, schema diff 0; lint, format, typecheck, build clean; unit 617; e2e 685 (16 suites; 3 new cases, plus a new assertion in `tasks-create-read`).
