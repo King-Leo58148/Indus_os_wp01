@@ -186,6 +186,7 @@ describe('Tasks: gate skips (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.idempotencyKey.deleteMany({ where: { userId: { in: createdUserIds } } });
     await prisma.taskApprovalDecision.deleteMany({
       where: { approval: { task: { orgId } } },
     });
@@ -445,6 +446,91 @@ describe('Tasks: gate skips (e2e)', () => {
       });
 
       expect((await toDone(id, 1).expect(409)).body.error).toBe('approval_required');
+    });
+  });
+
+  describe('POST /tasks/{id}/gate-skips: Idempotency-Key', () => {
+    const skipWithKey = (user: TestUser, taskId: string, payload: object, key: string) =>
+      send('post', user, `/tasks/${taskId}/gate-skips`, payload, {
+        'Idempotency-Key': key,
+      });
+    const auditOf = (taskId: string) =>
+      prisma.auditEvent.findMany({
+        where: {
+          affectedEntity: 'tasks',
+          affectedRecordId: taskId,
+          actionType: 'GATE_SKIPPED',
+        },
+      });
+    const noticesOf = (taskId: string) =>
+      prisma.notification.findMany({ where: { referenceId: taskId } });
+
+    it('a retry returns the first skip, with no second event, audit entry or notice', async () => {
+      const id = await inReview();
+      const key = randomUUID();
+
+      const first = await skipWithKey(users.projectAdmin, id, qa, key).expect(201);
+      const second = await skipWithKey(users.projectAdmin, id, qa, key).expect(201);
+
+      expect(second.body).toEqual(first.body);
+      expect(await skipEvents(id)).toHaveLength(1);
+      expect(await auditOf(id)).toHaveLength(1);
+      expect(await noticesOf(id)).toHaveLength(2);
+    });
+
+    it('the same key with other details is 409, and nothing more is written', async () => {
+      const id = await inReview();
+      const key = randomUUID();
+      await skipWithKey(users.projectAdmin, id, qa, key).expect(201);
+
+      await skipWithKey(
+        users.projectAdmin,
+        id,
+        { ...qa, reason: 'Another reason' },
+        key,
+      ).expect(409);
+      await skipWithKey(
+        users.projectAdmin,
+        id,
+        { gate: 'REVIEW', reason: qa.reason },
+        key,
+      ).expect(409);
+      const other = await inReview();
+      await skipWithKey(users.projectAdmin, other, qa, key).expect(409);
+
+      expect(await skipEvents(id)).toHaveLength(1);
+      expect(await skipEvents(other)).toHaveLength(0);
+      expect(await auditOf(id)).toHaveLength(1);
+    });
+
+    it('without a key a retry is a second skip, as before', async () => {
+      const id = await inReview();
+      await skip(users.projectAdmin, id, qa).expect(201);
+      await skip(users.projectAdmin, id, qa).expect(201);
+      expect(await skipEvents(id)).toHaveLength(2);
+    });
+
+    it('refuses a repeat from someone without workflow.gate.skip (403), and a bad key (400)', async () => {
+      const id = await inReview();
+      const key = randomUUID();
+      await skipWithKey(users.projectAdmin, id, qa, key).expect(201);
+      await skipWithKey(users.member, id, qa, key).expect(403);
+      await skipWithKey(users.projectAdmin, id, qa, 'k'.repeat(101)).expect(400);
+      await skipWithKey(users.projectAdmin, id, qa, '').expect(400);
+      expect(await skipEvents(id)).toHaveLength(1);
+    });
+
+    it('two simultaneous copies of one request both get the one skip', async () => {
+      const id = await inReview();
+      const key = randomUUID();
+      const results = await Promise.all([
+        skipWithKey(users.projectAdmin, id, qa, key),
+        skipWithKey(users.projectAdmin, id, qa, key),
+      ]);
+      expect(results.map((r) => r.status)).toEqual([201, 201]);
+      expect(results[1].body).toEqual(results[0].body);
+      expect(await skipEvents(id)).toHaveLength(1);
+      expect(await auditOf(id)).toHaveLength(1);
     });
   });
 });

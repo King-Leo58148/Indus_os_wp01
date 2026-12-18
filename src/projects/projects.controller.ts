@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -15,6 +16,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -89,16 +91,27 @@ export class ProjectsController {
   @Post(':id/lists')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a task list (list.create)' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Repeat the same request with the same key to get the first list again.',
+  })
   @ApiCreatedResponse({ type: ListResponseDto })
-  @ApiBadRequestResponse({ description: 'Invalid input' })
+  @ApiBadRequestResponse({ description: 'Invalid input or Idempotency-Key' })
   @ApiForbiddenResponse({ description: 'Missing list.create in this project' })
   @ApiNotFoundResponse({ description: 'No such project' })
-  @ApiConflictResponse({ description: 'project_archived' })
+  @ApiConflictResponse({
+    description: 'project_archived, or the Idempotency-Key was used with other details',
+  })
   createList(
     @Req() req: Req_,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateListDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.projects.createList(req.user, id, dto, { sourceIp: req.ip });
+    return this.projects.createList(req.user, id, dto, {
+      idempotencyKey,
+      sourceIp: req.ip,
+    });
   }
 }

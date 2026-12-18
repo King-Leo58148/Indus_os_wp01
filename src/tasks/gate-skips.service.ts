@@ -14,7 +14,16 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { GateSkipResponseDto, SkipGateDto } from './dto/gate-skips.dto';
 import { GATE_SKIPPED_EVENT, GatesService } from './gates.service';
+import {
+  checkIdempotencyKey,
+  lostRace,
+  replayStored,
+  requestHashOf,
+  storeResponse,
+} from './idempotency';
 import { conflict } from './task-concurrency';
+
+const SKIP_ENDPOINT = 'POST /tasks/{id}/gate-skips';
 
 const CLOSED: ReadonlySet<StatusCategory> = new Set([
   StatusCategory.DONE,
@@ -44,8 +53,9 @@ export class GateSkipsService {
     user: AuthenticatedUser,
     taskId: string,
     dto: SkipGateDto,
-    { sourceIp }: { sourceIp?: string } = {},
+    { idempotencyKey, sourceIp }: { idempotencyKey?: string; sourceIp?: string } = {},
   ): Promise<GateSkipResponseDto> {
+    checkIdempotencyKey(idempotencyKey);
     const task = await this.prisma.task.findFirst({
       where: { id: taskId, deletedAt: null, project: { deletedAt: null } },
       include: { status: true },
@@ -56,63 +66,100 @@ export class GateSkipsService {
     const reason = dto.reason?.trim();
     if (!reason) throw new UnprocessableEntityException('Skipping a gate needs a reason');
 
-    const event = await this.prisma.$transaction(async (tx) => {
-      // Locks the task row, so a transition or approval request on the same
-      // task waits for this skip and sees it.
-      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId}::uuid FOR UPDATE`;
-      const current = await tx.task.findUniqueOrThrow({
-        where: { id: taskId },
-        include: { status: true },
-      });
-      if (CLOSED.has(current.status.category)) {
-        throw conflict(
-          'task_closed',
-          'A finished or cancelled task has no gates to skip',
-        );
-      }
-      const gate = await this.gates.gateFor(current, tx);
-      const required = {
-        QA: gate.requiresQa,
-        REVIEW: gate.requiresReview,
-        APPROVAL: gate.requiresApproval,
-      }[dto.gate];
-      if (!required) {
-        throw conflict(
-          'gate_not_required',
-          `This task does not need the ${dto.gate} gate`,
-        );
-      }
-      if (dto.gate === 'APPROVAL') {
-        const pending = await tx.taskApprovalRequest.count({
-          where: { taskId, status: TaskApprovalStatus.PENDING },
+    // Permission comes first, so a repeat is refused once access is lost. A
+    // repeat with the same key and details returns the first skip, with no
+    // second event, audit entry or notice.
+    const requestHash = requestHashOf([taskId, dto.gate, reason]);
+    const replay = (key: string) =>
+      replayStored<GateSkipResponseDto>(
+        this.prisma,
+        user.userId,
+        SKIP_ENDPOINT,
+        key,
+        requestHash,
+      );
+    if (idempotencyKey) {
+      const earlier = await replay(idempotencyKey);
+      if (earlier) return earlier;
+    }
+
+    let result: GateSkipResponseDto;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        // Locks the task row, so a transition or approval request on the same
+        // task waits for this skip and sees it.
+        await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId}::uuid FOR UPDATE`;
+        const current = await tx.task.findUniqueOrThrow({
+          where: { id: taskId },
+          include: { status: true },
         });
-        if (pending > 0) {
+        if (CLOSED.has(current.status.category)) {
           throw conflict(
-            'approval_pending',
-            'Cancel the pending approval request before skipping the approval gate',
+            'task_closed',
+            'A finished or cancelled task has no gates to skip',
           );
         }
-      }
-      return tx.activityEvent.create({
-        data: {
-          orgId: current.orgId,
-          entityType: 'task',
-          entityId: taskId,
-          actorId: user.userId,
-          eventType: GATE_SKIPPED_EVENT,
-          metadata: { gate: dto.gate, reason, statusId: current.statusId },
-        },
+        const gate = await this.gates.gateFor(current, tx);
+        const required = {
+          QA: gate.requiresQa,
+          REVIEW: gate.requiresReview,
+          APPROVAL: gate.requiresApproval,
+        }[dto.gate];
+        if (!required) {
+          throw conflict(
+            'gate_not_required',
+            `This task does not need the ${dto.gate} gate`,
+          );
+        }
+        if (dto.gate === 'APPROVAL') {
+          const pending = await tx.taskApprovalRequest.count({
+            where: { taskId, status: TaskApprovalStatus.PENDING },
+          });
+          if (pending > 0) {
+            throw conflict(
+              'approval_pending',
+              'Cancel the pending approval request before skipping the approval gate',
+            );
+          }
+        }
+        const event = await tx.activityEvent.create({
+          data: {
+            orgId: current.orgId,
+            entityType: 'task',
+            entityId: taskId,
+            actorId: user.userId,
+            eventType: GATE_SKIPPED_EVENT,
+            metadata: { gate: dto.gate, reason, statusId: current.statusId },
+          },
+        });
+        const response: GateSkipResponseDto = {
+          id: event.id.toString(),
+          taskId,
+          gate: dto.gate,
+          reason,
+          skippedBy: user.userId,
+          skippedAt: event.createdAt.toISOString(),
+        };
+        if (idempotencyKey) {
+          await storeResponse(
+            tx,
+            user.userId,
+            SKIP_ENDPOINT,
+            idempotencyKey,
+            requestHash,
+            response,
+          );
+        }
+        return response;
       });
-    });
-
-    const result: GateSkipResponseDto = {
-      id: event.id.toString(),
-      taskId,
-      gate: dto.gate,
-      reason,
-      skippedBy: user.userId,
-      skippedAt: event.createdAt.toISOString(),
-    };
+    } catch (err) {
+      // The same request arrived twice at once and the other copy won.
+      if (idempotencyKey && lostRace(err)) {
+        const earlier = await replay(idempotencyKey);
+        if (earlier) return earlier;
+      }
+      throw err;
+    }
 
     try {
       await this.auditWriter.write({
