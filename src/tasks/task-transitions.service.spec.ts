@@ -57,17 +57,19 @@ function setup() {
     review: { findFirst: jest.fn().mockResolvedValue({ status: 'PASSED' }) },
     taskApprovalRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   };
+  const skips = jest.fn().mockResolvedValue(null);
   const tx = {
     ...gateReads,
     task: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: jest.fn().mockResolvedValue(moved),
     },
-    activityEvent: { create: jest.fn() },
+    activityEvent: { create: jest.fn(), findFirst: skips },
     idempotencyKey: { create: jest.fn() },
   };
   const prisma = {
     ...gateReads,
+    activityEvent: { findFirst: skips },
     task: { findFirst: jest.fn().mockResolvedValue(task) },
     status: { findUnique: jest.fn().mockResolvedValue(inReview) },
     transitionRule: { findFirst: jest.fn().mockResolvedValue(rule) },

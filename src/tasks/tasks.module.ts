@@ -3,6 +3,8 @@ import { ProjectsModule } from '../projects/projects.module';
 import { ApprovalDecisionsService } from './approval-decisions.service';
 import { ApprovalsController } from './approvals.controller';
 import { ApprovalsService } from './approvals.service';
+import { GateSkipsController } from './gate-skips.controller';
+import { GateSkipsService } from './gate-skips.service';
 import { GateRulesController } from './gate-rules.controller';
 import { GateRulesService } from './gate-rules.service';
 import { GatesService } from './gates.service';
@@ -25,6 +27,7 @@ import { TasksService } from './tasks.service';
     TaskCommentsController,
     ApprovalsController,
     GateRulesController,
+    GateSkipsController,
   ],
   providers: [
     TasksService,
@@ -38,6 +41,7 @@ import { TasksService } from './tasks.service';
     ApprovalDecisionsService,
     GatesService,
     GateRulesService,
+    GateSkipsService,
   ],
 })
 export class TasksModule {}

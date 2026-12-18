@@ -15,6 +15,7 @@ function setup() {
     taskApprovalRequest: {
       findFirst: jest.fn().mockResolvedValue({ status: 'APPROVED' }),
     },
+    activityEvent: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   return { db, gates: new GatesService(db as never) };
 }
@@ -126,7 +127,7 @@ describe('GatesService', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('answers approval_required outside the approval status, without reading approvals', async () => {
+    it('answers approval_required outside the approval status, even with an approved request', async () => {
       const { gates, db } = setup();
       expect(
         await codeOf(
@@ -136,7 +137,6 @@ describe('GatesService', () => {
           }),
         ),
       ).toBe('approval_required');
-      expect(db.taskApprovalRequest.findFirst).not.toHaveBeenCalled();
     });
 
     it.each([null, 'PENDING', 'REJECTED'])(
@@ -183,6 +183,93 @@ describe('GatesService', () => {
         gates.assertCanComplete(db as never, { ...task, status: { isApproval: false } }),
       ).resolves.toBeUndefined();
       expect(db.taskApprovalRequest.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('skipped gates (PR 7.4)', () => {
+    const at = (iso: string) => new Date(iso);
+
+    it('counts a QA skip made after the latest QA review', async () => {
+      const { gates, db } = setup();
+      db.review.findFirst.mockResolvedValue({
+        status: 'FAILED',
+        createdAt: at('2026-12-18T08:00:00Z'),
+      });
+      db.activityEvent.findFirst.mockResolvedValue({
+        createdAt: at('2026-12-18T09:00:00Z'),
+      });
+
+      expect(await gates.latestPassed(db as never, 't1', true)).toBe(true);
+      expect(db.activityEvent.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            entityType: 'task',
+            entityId: 't1',
+            eventType: 'task.gate_skipped',
+            metadata: { path: ['gate'], equals: 'QA' },
+          },
+        }),
+      );
+    });
+
+    it('counts a skip when no review was ever asked for', async () => {
+      const { gates, db } = setup();
+      db.review.findFirst.mockResolvedValue(null);
+      db.activityEvent.findFirst.mockResolvedValue({
+        createdAt: at('2026-12-18T09:00:00Z'),
+      });
+
+      expect(await gates.latestPassed(db as never, 't1', false)).toBe(true);
+      expect(db.activityEvent.findFirst.mock.calls[0][0].where.metadata.equals).toBe(
+        'REVIEW',
+      );
+    });
+
+    it('lets a newer failed review outweigh an older skip', async () => {
+      const { gates, db } = setup();
+      db.review.findFirst.mockResolvedValue({
+        status: 'FAILED',
+        createdAt: at('2026-12-18T10:00:00Z'),
+      });
+      db.activityEvent.findFirst.mockResolvedValue({
+        createdAt: at('2026-12-18T09:00:00Z'),
+      });
+
+      expect(await gates.latestPassed(db as never, 't1', true)).toBe(false);
+    });
+
+    it('completes outside the approval status when approval was skipped after the latest request', async () => {
+      const { gates, db } = setup();
+      db.taskApprovalRequest.findFirst.mockResolvedValue({
+        status: 'CANCELLED',
+        createdAt: at('2026-12-18T08:00:00Z'),
+      });
+      db.activityEvent.findFirst.mockImplementation(async ({ where }) =>
+        where.metadata.equals === 'APPROVAL'
+          ? { createdAt: at('2026-12-18T09:00:00Z') }
+          : null,
+      );
+
+      await expect(
+        gates.assertCanComplete(db as never, { ...task, status: { isApproval: false } }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('does not let an approval skip older than the latest request waive the gate', async () => {
+      const { gates, db } = setup();
+      db.taskApprovalRequest.findFirst.mockResolvedValue({
+        status: 'REJECTED',
+        createdAt: at('2026-12-18T10:00:00Z'),
+      });
+      db.activityEvent.findFirst.mockImplementation(async ({ where }) =>
+        where.metadata.equals === 'APPROVAL'
+          ? { createdAt: at('2026-12-18T09:00:00Z') }
+          : null,
+      );
+
+      expect(await codeOf(gates.assertCanComplete(db as never, waiting))).toBe(
+        'approval_required',
+      );
     });
   });
 
