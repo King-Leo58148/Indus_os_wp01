@@ -145,3 +145,13 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - Branch `feature/tasks-assignments-history`, from `98f9f92`. Migration `20261218160000_add_task_assignments` (additive; SQL and rollback in the PR). `POST` and `GET /tasks/{id}/assignments`; history rows from task create and PATCH too. Defaults in the decisions file.
 - Checks (throwaway Postgres `127.0.0.1:55432` on tmpfs; database `indus_r3c` empty, and `indus_r3b` at the previous schema): migration applied on both, schema diff 0 on both; lint, format, typecheck, build clean; unit 631; e2e 710 (17 suites; new suite `tasks-assignments`, 25 tests). Mutation: PATCH not writing history fails a unit test.
 - Blocker for Developer 1: assignment notifications, and the event subscriber that notifies the actor.
+- PR #43 merged into `feature/tasks-remaining` at `27ad99a`, CI green.
+
+## End of run 3 (18 Dec 2026)
+
+- Merged into `feature/tasks-remaining` this run: #40 (docs: QA event fields, superseded decisions), #41 (Idempotency-Key on review complete, approval decisions and cancel), #42 (`pendingApproval` on `GET /tasks/{id}`), #43 (assignments with history, migration `20261218160000_add_task_assignments`). Nothing pushed to or merged into `main`.
+- `main` is behind `feature/tasks-remaining` by these PRs until the next snapshot.
+- Throwaway container `indus-e2e-tmp` removed (data on tmpfs, no volume). Free disk 1.2 GB.
+- Blockers for Developer 1: assignment notifications; the event subscriber sends a domain event's notice to the actor, so `task.assigned` is not emitted yet.
+- Open for the lead: the QA event gaps (decisions file, "QA event: the lead's minimum fields"); type changes through PATCH change the gates; `task_reviews` vs `reviews`; the organisation of a new project; the earlier open questions in the decisions file.
+- Not started (out of this run's scope): 4.1 subtasks, 4.3 history, 5.x criteria, the QA consumer.
