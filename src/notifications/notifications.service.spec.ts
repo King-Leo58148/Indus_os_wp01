@@ -184,6 +184,38 @@ describe('NotificationsService', () => {
         expect.objectContaining({ actorId: 'assigner-1' }),
       );
     });
+    it('sends nothing when the named recipient is the actor (self-assign)', async () => {
+      const event = sampleEvent({ actorId: 'user-1' });
+
+      await service.publishFromEvent(event, {
+        category: 'TASK_ASSIGNED',
+        title: 't',
+        message: 'm',
+        recipientUserId: 'user-1',
+      });
+
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+      expect(mockEmailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('links the notice to the mapping reference when given one', async () => {
+      mockPrisma.notification.create.mockResolvedValue({});
+      mockAuditWriter.write.mockResolvedValue(undefined);
+
+      await service.publishFromEvent(sampleEvent({ eventName: 'approval.requested' }), {
+        category: 'APPROVAL_REQUEST',
+        title: 't',
+        message: 'm',
+        recipientUserId: 'approver-2',
+        referenceEntity: 'approval',
+        referenceId: 'approval-9',
+      });
+
+      expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ referenceEntity: 'approval', referenceId: 'approval-9' }),
+      });
+    });
   });
 
   describe('mute preferences', () => {

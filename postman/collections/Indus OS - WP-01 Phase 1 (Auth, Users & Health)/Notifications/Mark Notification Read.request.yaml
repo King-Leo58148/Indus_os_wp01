@@ -6,6 +6,11 @@ method: "PATCH"
 headers:
   Authorization: "Bearer {{accessToken}}"
 scripts:
+  - type: "beforeRequest"
+    code: |-
+      // A fresh database may have no notification for you yet.
+      if (!pm.collectionVariables.get('notificationId')) { pm.execution.skipRequest(); }
+    language: "text/javascript"
   - type: "afterResponse"
     code: |-
       pm.test('status is 200', () => pm.response.to.have.status(200));

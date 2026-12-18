@@ -67,8 +67,15 @@ export class NotificationsService implements INotificationPublisher {
       title: string;
       message: string;
       recipientUserId?: string;
+      referenceEntity?: string;
+      referenceId?: string;
     },
   ): Promise<void> {
+    // A named recipient who is also the actor did this to themselves
+    // (self-assign, self-cancel): nothing to tell them.
+    if (mapping.recipientUserId !== undefined && mapping.recipientUserId === event.actorId) {
+      return;
+    }
     const recipientUserId = mapping.recipientUserId ?? event.actorId;
     const recipient = await this.prisma.user.findUnique({ where: { id: recipientUserId } });
     const prefs = this.preferencesOf(recipient);
@@ -83,8 +90,8 @@ export class NotificationsService implements INotificationPublisher {
           category: mapping.category,
           title: mapping.title,
           message: mapping.message,
-          referenceEntity: event.eventName,
-          referenceId: event.recordId,
+          referenceEntity: mapping.referenceEntity ?? event.eventName,
+          referenceId: mapping.referenceId ?? event.recordId,
           idempotencyKey: event.idempotencyKey,
         },
       });

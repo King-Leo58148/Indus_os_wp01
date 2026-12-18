@@ -8,8 +8,27 @@ headers:
   Content-Type: "application/json"
 body:
   type: "json"
-  content: "{\n  \"email\": \"jane.doe@indus-os.local\",\n  \"fullName\": \"Jane Doe\",\n  \"roleName\": \"EMPLOYEE\",\n  \"scopeDivision\": \"Engineering\"\n}"
+  content: "{\n  \"email\": \"{{inviteEmail}}\",\n  \"fullName\": \"Jane Doe\",\n  \"roleName\": \"EMPLOYEE\",\n  \"scopeDivision\": \"Engineering\"\n}"
 scripts:
+  - type: "beforeRequest"
+    code: |-
+      // A fresh address each run, so a rerun doesn't hit 409 for an existing user.
+      pm.collectionVariables.set('inviteEmail', `jane.doe+${Date.now()}@indus-os.local`);
+    language: "text/javascript"
   - type: "afterResponse"
-    code: "const res = pm.response.json();\nif (res.id) { pm.collectionVariables.set('userId', res.id); }"
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+
+      const res = pm.response.json();
+
+      pm.test('invites a pending user with the sent email', () => {
+        pm.expect(res.email).to.eql(pm.collectionVariables.get('inviteEmail'));
+      });
+
+      // Cleared on failure, so Update User Status can never act on a stale id.
+      if (pm.response.code === 201 && res.id) {
+        pm.collectionVariables.set('invitedUserId', res.id);
+      } else {
+        pm.collectionVariables.unset('invitedUserId');
+      }
     language: "text/javascript"

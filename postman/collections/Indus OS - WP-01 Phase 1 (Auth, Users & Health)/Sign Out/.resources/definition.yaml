@@ -1,0 +1,7 @@
+$kind: "collection"
+name: "Sign Out"
+order: 99000
+description: |-
+  Runs last: both requests end the session the rest of the collection
+  uses. Revoke Session revokes your own current session ({{myUserId}} +
+  {{sessionId}}); Logout ends it outright.
