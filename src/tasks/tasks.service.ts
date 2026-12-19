@@ -16,14 +16,17 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import {
+  CreateSubtaskDto,
   CreateTaskDto,
   ListTasksQueryDto,
   TaskPageDto,
   TaskResponseDto,
 } from './dto/tasks.dto';
+import { ListTaskReviewsQueryDto } from './dto/reviews.dto';
 import { toApproval } from './approval.mapper';
 import { recordAssignment } from './task-assignments.service';
 import { emitTaskAssigned } from './task-assigned.event';
+import { conflict } from './task-concurrency';
 import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
@@ -31,10 +34,21 @@ const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
 const DEFAULT_LIMIT = 50;
+const PARENT_CLOSED =
+  'The parent task is done or cancelled, so it cannot get new subtasks';
+const NO_NESTED_SUBTASKS = 'A subtask cannot have subtasks of its own (one level only)';
 
 export interface CreateTaskOptions {
   idempotencyKey?: string;
   sourceIp?: string;
+}
+
+/** What differs between a task and a subtask create. */
+interface CreateMode {
+  permission: 'task.create' | 'task.subtask.create';
+  endpoint: string;
+  /** Set for a subtask: the parent, locked and checked inside the write. */
+  parentTaskId?: string;
 }
 
 // Prisma's `contains` passes % and _ to PostgreSQL as wildcards. Escape them, so
@@ -62,10 +76,105 @@ export class TasksService {
     private readonly eventBus: IEventBus,
   ) {}
 
-  async create(
+  create(
     user: AuthenticatedUser,
     dto: CreateTaskDto,
-    { idempotencyKey, sourceIp }: CreateTaskOptions = {},
+    options: CreateTaskOptions = {},
+  ): Promise<TaskResponseDto> {
+    return this.run(user, dto, options, {
+      permission: 'task.create',
+      endpoint: CREATE_ENDPOINT,
+    });
+  }
+
+  /**
+   * A subtask (4.1). It lives in the parent's project and list. Access follows
+   * the parent's project, and the permission is task.subtask.create.
+   */
+  async createSubtask(
+    user: AuthenticatedUser,
+    parentId: string,
+    sub: CreateSubtaskDto,
+    options: CreateTaskOptions = {},
+  ): Promise<TaskResponseDto> {
+    const parent = await this.prisma.task.findFirst({
+      where: { id: parentId, deletedAt: null },
+      select: { projectId: true, listId: true, taskTypeId: true, parentTaskId: true },
+    });
+    if (!parent) {
+      throw new NotFoundException('Task not found');
+    }
+    // Permission first, so a caller outside the project learns nothing more.
+    await this.access.assertCan(user, parent.projectId, 'task.subtask.create');
+    if (parent.parentTaskId) {
+      throw new UnprocessableEntityException(NO_NESTED_SUBTASKS);
+    }
+    const taskTypeId = sub.taskTypeId ?? parent.taskTypeId;
+    if (!taskTypeId) {
+      throw new BadRequestException(
+        'taskTypeId is required: the parent has no task type',
+      );
+    }
+    const dto: CreateTaskDto = {
+      ...sub,
+      projectId: parent.projectId,
+      listId: parent.listId,
+      taskTypeId,
+    };
+    return this.run(user, dto, options, {
+      permission: 'task.subtask.create',
+      endpoint: `POST /tasks/${parentId}/subtasks`,
+      parentTaskId: parentId,
+    });
+  }
+
+  /** The live subtasks of a task, newest first. Needs task.read on the parent's project. */
+  async listSubtasks(
+    user: AuthenticatedUser,
+    parentId: string,
+    query: ListTaskReviewsQueryDto,
+  ): Promise<TaskPageDto> {
+    const limit = query.limit ?? DEFAULT_LIMIT;
+    const after = query.cursor ? decodeCursor(query.cursor) : undefined;
+    const parent = await this.prisma.task.findFirst({
+      where: { id: parentId, deletedAt: null },
+      select: { projectId: true },
+    });
+    if (!parent) {
+      throw new NotFoundException('Task not found');
+    }
+    await this.access.assertCan(user, parent.projectId, 'task.read');
+    if (after) {
+      // The cursor must name a subtask of this parent, so it cannot probe others.
+      const known = await this.prisma.task.findFirst({
+        where: { id: after, parentTaskId: parentId },
+        select: { id: true },
+      });
+      if (!known) throw new BadRequestException('Invalid cursor');
+    }
+    const rows = await this.prisma.task.findMany({
+      where: {
+        parentTaskId: parentId,
+        deletedAt: null,
+        NOT: after ? { id: after } : undefined,
+      },
+      include: { status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(after ? { cursor: { id: after } } : {}),
+    });
+    const page = rows.slice(0, limit);
+    return {
+      data: page.map(toResponse),
+      next_cursor: rows.length > limit ? encodeCursor(page[page.length - 1].id) : null,
+    };
+  }
+
+  private async run(
+    user: AuthenticatedUser,
+    dto: CreateTaskDto,
+    { idempotencyKey, sourceIp }: CreateTaskOptions,
+    mode: CreateMode,
   ): Promise<TaskResponseDto> {
     if (
       idempotencyKey !== undefined &&
@@ -77,14 +186,19 @@ export class TasksService {
     }
 
     // Permission comes first, so a repeat is refused once access is lost.
-    await this.access.assertCan(user, dto.projectId, 'task.create');
+    await this.access.assertCan(user, dto.projectId, mode.permission);
     if (dto.assigneeId) {
       await this.access.assertCan(user, dto.projectId, 'task.assign');
     }
 
     const requestHash = hashRequest(dto);
     if (idempotencyKey) {
-      const earlier = await this.replay(user.userId, idempotencyKey, requestHash);
+      const earlier = await this.replay(
+        user.userId,
+        idempotencyKey,
+        requestHash,
+        mode.endpoint,
+      );
       if (earlier) return earlier;
     }
 
@@ -99,6 +213,8 @@ export class TasksService {
         {
           idempotencyKey,
           requestHash,
+          endpoint: mode.endpoint,
+          parentTaskId: mode.parentTaskId,
         },
       ));
     } catch (err) {
@@ -109,7 +225,12 @@ export class TasksService {
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
       ) {
-        const earlier = await this.replay(user.userId, idempotencyKey, requestHash);
+        const earlier = await this.replay(
+          user.userId,
+          idempotencyKey,
+          requestHash,
+          mode.endpoint,
+        );
         if (earlier) return earlier;
       }
       throw err;
@@ -238,9 +359,10 @@ export class TasksService {
     userId: string,
     key: string,
     requestHash: string,
+    endpoint: string,
   ): Promise<TaskResponseDto | null> {
     const stored = await this.prisma.idempotencyKey.findUnique({
-      where: { userId_endpoint_key: { userId, endpoint: CREATE_ENDPOINT, key } },
+      where: { userId_endpoint_key: { userId, endpoint, key } },
     });
     if (!stored) return null;
     if (stored.requestHash !== requestHash) {
@@ -321,12 +443,42 @@ export class TasksService {
     userId: string,
     dto: CreateTaskDto,
     { orgId, statusId }: { orgId: string; statusId: string },
-    repeat: { idempotencyKey?: string; requestHash: string },
+    repeat: {
+      idempotencyKey?: string;
+      requestHash: string;
+      endpoint: string;
+      parentTaskId?: string;
+    },
   ): Promise<{ response: TaskResponseDto; assignmentId: string | null }> {
     return this.prisma.$transaction(async (tx) => {
+      if (repeat.parentTaskId) {
+        // Lock the parent first. DELETE takes the same lock before it looks for
+        // open subtasks, so a subtask cannot appear under a parent that is
+        // being deleted, and the other way round.
+        const locked = await tx.$queryRaw<
+          { parent_task_id: string | null; category: string }[]
+        >`
+          SELECT t.parent_task_id, s.category::text AS category
+          FROM tasks t JOIN statuses s ON s.id = t.status_id
+          WHERE t.id = ${repeat.parentTaskId}::uuid AND t.deleted_at IS NULL
+          FOR UPDATE OF t`;
+        if (locked.length === 0) {
+          throw new NotFoundException('Task not found');
+        }
+        if (locked[0].parent_task_id) {
+          throw new UnprocessableEntityException(NO_NESTED_SUBTASKS);
+        }
+        // category is the database label (the @map value), not the enum name.
+        // TEMPORARY default, awaiting the lead: no new work under a finished
+        // parent. Read under the lock, so a move to Done cannot slip past.
+        if (locked[0].category === 'done' || locked[0].category === 'closed') {
+          throw conflict('parent_closed', PARENT_CLOSED);
+        }
+      }
       const task = await tx.task.create({
         data: {
           orgId,
+          parentTaskId: repeat.parentTaskId,
           statusId,
           projectId: dto.projectId,
           listId: dto.listId,
@@ -355,6 +507,19 @@ export class TasksService {
           afterJson: json,
         },
       });
+      if (repeat.parentTaskId) {
+        // The parent's own history shows that a subtask was added.
+        await tx.activityEvent.create({
+          data: {
+            orgId,
+            entityType: 'task',
+            entityId: repeat.parentTaskId,
+            actorId: userId,
+            eventType: 'task.subtask_created',
+            metadata: { subtaskId: task.id, title: task.title },
+          },
+        });
+      }
       // Assignment history starts with the first assignee (D2-04).
       let assignmentId: string | null = null;
       if (task.assigneeId) {
@@ -371,7 +536,7 @@ export class TasksService {
         await tx.idempotencyKey.create({
           data: {
             userId,
-            endpoint: CREATE_ENDPOINT,
+            endpoint: repeat.endpoint,
             key: repeat.idempotencyKey,
             requestHash: repeat.requestHash,
             responseBody: json,

@@ -1,4 +1,9 @@
-import { ApiHideProperty, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiHideProperty,
+  ApiProperty,
+  ApiPropertyOptional,
+  OmitType,
+} from '@nestjs/swagger';
 import { StatusCategory, TaskPriority } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { ApprovalResponseDto } from './approvals.dto';
@@ -73,6 +78,24 @@ export class CreateTaskDto {
   @Matches(DATE_ONLY, { message: 'dueDate must be a date as YYYY-MM-DD' })
   @IsISO8601({ strict: true })
   dueDate?: string;
+}
+
+/**
+ * A subtask. The project and list are the parent's, so they are not accepted.
+ * The task type is the parent's unless given.
+ */
+export class CreateSubtaskDto extends OmitType(CreateTaskDto, [
+  'projectId',
+  'listId',
+  'taskTypeId',
+] as const) {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Defaults to the parent task’s type',
+  })
+  @IsOptional()
+  @IsUUID()
+  taskTypeId?: string;
 }
 
 /**

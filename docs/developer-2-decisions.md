@@ -537,3 +537,16 @@ Built after Developer 1's #59 made the notice text show the task title, the due 
 - The cursor is the numeric `activity_events.id` (the other lists use a UUID), wrapped as opaque base64url. A page reads events strictly older than the cursor for this task only, so a cursor cannot reach another task's events.
 - Fields match `recentActivity` (`id`, `eventType`, `actorId`, `before`, `after`, `metadata`, `createdAt`), camelCase like the rest of the repo.
 - Not included: project-level and organisation-level activity feeds (`activity.read.project`, `activity.read.org`).
+
+## PR 4.1: subtasks (19 Dec 2026)
+- Needs nothing else from Developer 1: `task.assigned` is emitted through the existing `emitTaskAssigned`, and the notification work is on `main` (#55, #59).
+- `POST /tasks/{id}/subtasks` (201, the task) and `GET /tasks/{id}/subtasks` (cursor pages, newest first, live subtasks only). Create needs `task.subtask.create` on the parent's project (plus `task.assign` when an assignee is given); list needs `task.read`. 404 for a missing or deleted parent, before any permission check.
+- A subtask is an ordinary task row with `parent_task_id` set. It takes the parent's project and list; `projectId` and `listId` in the body are refused (400). Task type defaults to the parent's. Everything else follows `POST /tasks` (assignee, reviewer, dates, priority, status = the initial status of its type's workflow, `task.created` activity, audit `TASK_CREATED`, assignment history and `task.assigned`).
+- `Idempotency-Key` is supported and scoped per parent (stored under the endpoint `POST /tasks/{parentId}/subtasks`).
+- Depth: ONE LEVEL (422 when the parent is itself a subtask). This is the plan's recorded N11 default; the lead has not answered it. Easy to relax later (remove the two checks).
+- Race with DELETE (2.3): the create locks the parent row (`SELECT ... FOR UPDATE`) inside the transaction and re-checks that it is not deleted and not itself a subtask. DELETE takes the same row lock before it counts open subtasks, so a subtask cannot slip in under a parent being deleted.
+- The parent's history gets a `task.subtask_created` event (metadata: `subtaskId`, `title`), in the same transaction.
+- **TEMPORARY default, awaiting the lead:** a subtask cannot be created under a Done or Cancelled parent (status category `done` or `closed`). 409 with `error: "parent_closed"`. The parent is read under the same row lock as the other checks, so a move to Done cannot slip past. Reopening the parent allows subtasks again. (Replaces my first build, which allowed it; no document settles this.)
+- Permission seeding: `task.subtask.create` already exists in `src/projects/project-permissions.ts` (since the Phase 1 permissions PR, 13 Dec 2026) and is granted by `prisma/seed-access.ts`. This PR adds no permission, so nothing new has to be seeded.
+- No schema change (`tasks.parent_task_id` exists).
+
