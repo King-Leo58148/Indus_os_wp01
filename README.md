@@ -427,6 +427,7 @@ All under `/api/v1`. Permissions are checked on the server per project (`Project
 | Cancel and reopen | `POST /tasks/{id}/cancel`, `POST /tasks/{id}/reopen` (a reason is required) |
 | Reviewer | `PATCH /tasks/{id}/reviewer` (a reason is required) |
 | Assignments | `POST /tasks/{id}/assignments` (a reason is required), `GET /tasks/{id}/assignments` (history, newest first) |
+| History | `GET /tasks/{id}/history` (every activity event of the task, newest first, cursor pages; needs `activity.read.task`) |
 | Reviews | `POST /tasks/{id}/reviews`, `GET /tasks/{id}/reviews`, `GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/complete`, `POST /reviews/{id}/cancel`, `POST /reviews/{id}/comments`, `GET /reviews/{id}/comments` |
 | Approvals | `POST /tasks/{id}/approvals`, `GET /tasks/{id}/approvals`, `GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/decisions`, `POST /approvals/{id}/cancel` |
 | Gate rules | `GET /projects/{id}/gate-rules`, `PUT /projects/{id}/gate-rules` |
@@ -451,20 +452,18 @@ Every state change writes its activity event in the same transaction as the chan
 
 ## 11. Status (Indus PM tasks module)
 
-**Built:** tasks (create, read, list, update, soft delete), status transitions with the review, QA and approval gates before Done, cancel and reopen, reviewer change, assignments with history, reviews (create, complete, cancel, comments), approvals (request, decide, cancel, hand-off from a passed review), gate rules per project and task type, gate skips, Idempotency-Key and If-Match as above, and the minimum project endpoints (create project, list and add members, create lists).
+**Built:** tasks (create, read, list, update, soft delete), status transitions with the review, QA and approval gates before Done, cancel and reopen, reviewer change, assignments with history, task history, reviews (create, complete, cancel, comments), approvals (request, decide, cancel, hand-off from a passed review), gate rules per project and task type, gate skips, Idempotency-Key and If-Match as above, and the minimum project endpoints (create project, list and add members, create lists).
 
 **Not built:**
 
 | Item | Why |
 |---|---|
-| Subtasks (`/tasks/{id}/subtasks`) | waiting on the assignment notification call sites, which are not in `main` yet; owner to be confirmed |
-| Task history (`/tasks/{id}/history`) | owner to be confirmed |
-| Acceptance criteria and change requests | owner to be confirmed; also open questions on who may unlock criteria and mark them met |
+| Subtasks (`/tasks/{id}/subtasks`) | Developer 2; next to build (the notification work it waited on is on `main`) |
+| Acceptance criteria and change requests | Developer 2 (confirmed 19 Dec 2026); also open questions on who may unlock criteria and mark them met |
 | QA event consumer (`qa.completed`) | the event's fields and storage are open questions for the technical lead; no QA producer exists yet |
-| Emitting `task.assigned` (and `approval.requested`/`approval.decided`) as domain events | the subscriber side is done: `EVENT_NOTIFICATION_MAP` now routes `task.assigned` to `payload.assigneeId` (not the actor), and the approval pair to `payload.approverId`/`payload.requestedBy`; what's left is the tasks module emitting them, then dropping its direct `INotificationPublisher` calls for the same notices |
 | Organisation, HR, full projects module, SLA escalation, any-of approvers | out of the confirmed scope or deferred by the technical lead |
 
-Waiting on someone else: the subtasks, history, criteria and notification items above (owner to be confirmed), and the open questions for the technical lead listed in `docs/developer-2-decisions.md`.
+Developer 2 owns task history, subtasks, criteria and change requests. The open questions for the technical lead are listed in `docs/developer-2-decisions.md`.
 
 ---
 
