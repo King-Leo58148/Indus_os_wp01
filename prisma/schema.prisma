@@ -81,11 +81,13 @@ model User {
   updatedAt                DateTime   @updatedAt @map("updated_at")
   deletedAt                DateTime?  @map("deleted_at")
 
-  sessions      Session[]
-  userRoles     UserRole[]
-  mfaMethods    MfaMethod[]
-  notifications Notification[]
-  documents     Document[]
+  sessions        Session[]
+  userRoles       UserRole[]
+  mfaMethods      MfaMethod[]
+  notifications   Notification[]
+  documents       Document[]
+  productsOwned   Product[]      @relation("ProductOwner")
+  productsCreated Product[]      @relation("ProductCreator")
 
   @@index([status])
   @@index([employeeId])
@@ -449,6 +451,7 @@ model Organization {
   tasks       Task[]
   departments Department[]
   webhooks    Webhook[]
+  products    Product[]
 
   @@map("organizations")
 }
@@ -502,6 +505,32 @@ model WebhookDelivery {
   @@index([webhookId])
   @@index([nextRetryAt])
   @@map("webhook_deliveries")
+}
+
+model Product {
+  id             String    @id @default(uuid()) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  reference      String
+  name           String
+  description    String?
+  ownerId        String    @map("owner_id") @db.Uuid
+  division       String
+  status         String
+  stage          String
+  currentVersion String    @map("current_version")
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  owner        User         @relation("ProductOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  creator      User         @relation("ProductCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, reference])
+  @@index([orgId, deletedAt, createdAt, id])
+  @@index([orgId, deletedAt, division, createdAt, id])
+  @@map("products")
 }
 
 model Project {

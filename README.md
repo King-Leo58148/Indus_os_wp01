@@ -3,6 +3,7 @@
 One NestJS modular monolith (TypeScript, Prisma 5, PostgreSQL, Jest). It holds:
 - **WP-01 (Developer 1):** platform foundation, identity/auth, sessions, RBAC/scope guards, notifications, documents, audit, webhooks, reporting counts, search, communication.
 - **Indus PM tasks module (Developer 2):** Indus PM is the internal project and workflow platform for Indus Dynamics (PRD, document 01). The tasks module (`src/tasks/`, with project access and the minimum project endpoints in `src/projects/`) covers tasks, status transitions, cancel and reopen, assignments with history, reviews, approvals, gate rules and gate skips. See §8 to §12.
+- **Product portfolio core (Developer 3):** scoped product create/read/update APIs and persistence. Product modules, roadmaps, engineering integration, QA, releases and reports remain follow-on work.
 
 This README covers everything needed to get the service running locally and to test it through Postman. **Keep this file up to date — whenever a new endpoint or Postman request is added, update the relevant section below.**
 
@@ -70,6 +71,10 @@ All routes are prefixed `/api/v1`.
 | POST | `/users/invitations` | Requires `users:invite` permission — `{ email, fullName, roleName?, scopeDivision?, employeeId? }` |
 | PATCH | `/users/:id/status` | Requires `users:manage` — activate/suspend/archive |
 | DELETE | `/users/:id/sessions/:sessionId` | Revoke a session (self, or `users:manage`) |
+| GET | `/products` | Requires `product.read` — cursor-paginated, filtered to the caller's division scope |
+| POST | `/products` | Requires `product.create` — creates a product with reference, owner, division, status, stage and version; supports `Idempotency-Key` |
+| GET | `/products/:id` | Requires `product.read` — returns only products visible in the caller's division scope |
+| PATCH | `/products/:id` | Requires `product.update` — updates product metadata; cannot move a product outside the caller's scope |
 | GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
 | PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
 | PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[], emailOptOutCategories?: NotificationCategory[] }`, muting a category suppresses it entirely; `emailOptOutCategories` keeps it in-app but skips the email send for that category |
@@ -115,6 +120,8 @@ All routes are prefixed `/api/v1`.
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
+> **Product portfolio contract (initial slice):** `division` is a scope key checked against existing `user_roles.scope_division`; product status/stage values remain strings pending an approved catalog. Product-to-project/task links are intentionally deferred until their canonical cross-module contract is agreed. Replace these temporary choices with the approved organization and linking models before considering Developer 3 scope complete.
+>
 > **Note:** Errors are RFC 7807 `problem+json` (`Content-Type: application/problem+json`), per the Indus PM REST specification — `{ type: "about:blank", title, status, detail, instance }`. `type` is always `"about:blank"` (no per-error documentation page exists), so `title` carries the generic HTTP status phrase (e.g. `"Conflict"`, `"Not Found"`). Two extension members are kept for existing callers: `error` (the machine-readable business code a service throws, e.g. `task_closed`, `version_conflict` — absent only for exceptions that never set one) and `message` (mirrors `detail`). This replaced a bespoke `{success, statusCode, error, message, path, timestamp}` envelope that had been running since early in the build despite the spec requiring problem+json from the start.
 >
 > **Note:** `task_comments` (FR-3.5) is threaded one level via `parentId` and soft-deleted via `deletedAt` (filtered out of `GET /tasks/:id/comments`, never hard-deleted). There is no `task.comment.edit.any` permission in the matrix, so editing is author-only regardless of role — not even `SUPER_ADMIN` can edit someone else's comment, only delete it (`task.comment.delete.any`). No notification or webhook fires on comment create — FR-10's trigger list doesn't include one.

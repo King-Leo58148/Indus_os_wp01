@@ -13,6 +13,7 @@ import { HealthController } from './health/health.controller';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
+import { ProductsModule } from './products/products.module';
 import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
@@ -51,6 +52,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     SearchModule,
     CommunicationModule,
     ProjectsModule,
+    ProductsModule,
     TasksModule,
     WebhooksModule,
     ReportingModule,
