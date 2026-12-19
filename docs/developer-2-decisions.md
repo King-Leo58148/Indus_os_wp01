@@ -227,9 +227,9 @@ lead answers differently.
 
 ## Team split with Developer 1 (approved by me, 17 Dec 2026; not confirmed by the lead)
 - Mine: subtasks (4.1), reviews (6.1, 6.2), approvals (7.1, 7.2, 7.3), and resolving the seed conflict with `main`.
-- Developer 1: comments (4.2), history (4.3), acceptance criteria (5.1), change requests (5.2), notification categories and routing, then the assignment and reviewer-change notification call sites.
+- Developer 1: comments (4.2), history (4.3; **SUPERSEDED** 19 Dec 2026: history is mine, see below), acceptance criteria (5.1), change requests (5.2), notification categories and routing, then the assignment and reviewer-change notification call sites.
 - Unassigned, blocked (**SUPERSEDED** for 2.3 DELETE, 6.3 and 7.4: built after the lead's answers): 2.3 DELETE (N11), 5.3 (Q3/N13), 6.3 (Q12/Q19), 7.4 (Q6/Q11), 2.4 (N8, contracts.module.ts), 1.3 (Q13, contracts.module.ts), N7.
-- Order: 6.1 first. 4.1 does NOT start until Developer 1's notification call-site PR is merged (it edits my task services).
+- Order: 6.1 first. 4.1 does NOT start until Developer 1's notification call-site PR is merged (it edits my task services). **SUPERSEDED** 19 Dec 2026: that work is on `main` (#55, #59), so 4.1 is no longer waiting on Developer 1.
 - Migration order: (1) Developer 1 notification categories; (2) Developer 1 `task_comments`; (3) mine `reviews`, `review_comments`; (4) mine `approval_requests`, `approval_decisions`; (5) Developer 1 criteria tables.
 - `gate_rules` moved from the 7.1 migration to 7.3 (created in the PR that first uses it).
 - Clash rules: Developer 1 builds comments and history as their own module (`src/task-comments/`), reading `tasks` and `activity_events`. The criteria lock is a function Developer 1 supplies and I call from the transition service. Each branch rebases onto `feature/tasks-remaining` and re-runs the schema diff before merging.
@@ -529,3 +529,11 @@ Built after Developer 1's #59 made the notice text show the task title, the due 
 - Changes users will see, from Developer 1's map: the decided notice's category is now `APPROVAL_DECIDED` (was `PROJECT_UPDATE`, so muting `PROJECT_UPDATE` no longer hides it); the notice links to `referenceEntity: 'approval'` (singular), while the cancel notice still uses `'approvals'`; each event notice also writes a `NOTIFICATION_CREATED` audit row.
 - Note for Developer 1: if `approverId` or `requestedBy` were missing, the subscriber would fall back to the actor (for example, the requester would be told that the task "needs your approval"). My code always sends both, and a contract test checks it.
 
+## Ownership update and task history (4.3) (19 Dec 2026)
+- Owner: Developer 2. Developer 1 confirmed in writing that task history, acceptance criteria, change requests and "mark met" are mine, and the lead's core-flow list names history. This replaces the 17 Dec team split for 4.3.
+- Subtasks (4.1) no longer wait on Developer 1: his notification work is on `main` (#55, #59) and `task.assigned` and the approval events are emitted.
+- `GET /tasks/{id}/history`: the activity events of the task, newest first, cursor pages (`limit` 1 to 100, default 50; `cursor`, `next_cursor`). Needs `activity.read.task` (everyone with project access, as in the Matrix). 404 for a missing or deleted task, 403 without the permission, 400 for a bad cursor.
+- One query covers everything: task, status, assignment, reviewer, review and approval events are all stored with `entity_type = 'task'` and the task id. No schema change.
+- The cursor is the numeric `activity_events.id` (the other lists use a UUID), wrapped as opaque base64url. A page reads events strictly older than the cursor for this task only, so a cursor cannot reach another task's events.
+- Fields match `recentActivity` (`id`, `eventType`, `actorId`, `before`, `after`, `metadata`, `createdAt`), camelCase like the rest of the repo.
+- Not included: project-level and organisation-level activity feeds (`activity.read.project`, `activity.read.org`).
