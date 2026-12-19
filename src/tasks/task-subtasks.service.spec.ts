@@ -32,7 +32,9 @@ const child = {
 
 function setup() {
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue([{ parent_task_id: null }]),
+    $queryRaw: jest
+      .fn()
+      .mockResolvedValue([{ parent_task_id: null, category: 'not_started' }]),
     task: { create: jest.fn().mockResolvedValue(child) },
     activityEvent: { create: jest.fn() },
     idempotencyKey: { create: jest.fn() },
@@ -154,6 +156,29 @@ describe('TasksService.createSubtask', () => {
       service.createSubtask(user, 'parent-1', { title: 'Sub' }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.task.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['done', 'closed'])(
+    'refuses a subtask under a %s parent with 409 parent_closed, and writes nothing',
+    async (category) => {
+      const { service, tx } = setup();
+      tx.$queryRaw.mockResolvedValue([{ parent_task_id: null, category }]);
+      await expect(
+        service.createSubtask(user, 'parent-1', { title: 'Sub' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'parent_closed' },
+      });
+      expect(tx.task.create).not.toHaveBeenCalled();
+      expect(tx.activityEvent.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['not_started', 'active'])('allows a %s parent', async (category) => {
+    const { service, tx } = setup();
+    tx.$queryRaw.mockResolvedValue([{ parent_task_id: null, category }]);
+    await service.createSubtask(user, 'parent-1', { title: 'Sub' });
+    expect(tx.task.create).toHaveBeenCalled();
   });
 
   it('refuses a missing type when the parent has none', async () => {

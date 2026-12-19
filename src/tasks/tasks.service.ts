@@ -26,6 +26,7 @@ import { ListTaskReviewsQueryDto } from './dto/reviews.dto';
 import { toApproval } from './approval.mapper';
 import { recordAssignment } from './task-assignments.service';
 import { emitTaskAssigned } from './task-assigned.event';
+import { conflict } from './task-concurrency';
 import { decodeCursor, encodeCursor } from './cursor';
 import { toActivity, toResponse } from './task.mapper';
 
@@ -33,6 +34,8 @@ const CREATE_ENDPOINT = 'POST /tasks';
 const MAX_KEY_LENGTH = 100;
 const RECENT_ACTIVITY_LIMIT = 5;
 const DEFAULT_LIMIT = 50;
+const PARENT_CLOSED =
+  'The parent task is done or cancelled, so it cannot get new subtasks';
 const NO_NESTED_SUBTASKS = 'A subtask cannot have subtasks of its own (one level only)';
 
 export interface CreateTaskOptions {
@@ -452,15 +455,24 @@ export class TasksService {
         // Lock the parent first. DELETE takes the same lock before it looks for
         // open subtasks, so a subtask cannot appear under a parent that is
         // being deleted, and the other way round.
-        const locked = await tx.$queryRaw<{ parent_task_id: string | null }[]>`
-          SELECT parent_task_id FROM tasks
-          WHERE id = ${repeat.parentTaskId}::uuid AND deleted_at IS NULL
-          FOR UPDATE`;
+        const locked = await tx.$queryRaw<
+          { parent_task_id: string | null; category: string }[]
+        >`
+          SELECT t.parent_task_id, s.category::text AS category
+          FROM tasks t JOIN statuses s ON s.id = t.status_id
+          WHERE t.id = ${repeat.parentTaskId}::uuid AND t.deleted_at IS NULL
+          FOR UPDATE OF t`;
         if (locked.length === 0) {
           throw new NotFoundException('Task not found');
         }
         if (locked[0].parent_task_id) {
           throw new UnprocessableEntityException(NO_NESTED_SUBTASKS);
+        }
+        // category is the database label (the @map value), not the enum name.
+        // TEMPORARY default, awaiting the lead: no new work under a finished
+        // parent. Read under the lock, so a move to Done cannot slip past.
+        if (locked[0].category === 'done' || locked[0].category === 'closed') {
+          throw conflict('parent_closed', PARENT_CLOSED);
         }
       }
       const task = await tx.task.create({

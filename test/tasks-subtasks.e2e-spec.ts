@@ -285,13 +285,52 @@ describe('Tasks: subtasks (e2e)', () => {
       expect(notices.map((n) => n.recipientUserId)).toEqual([users.peer.id]);
     });
 
-    it('lets a subtask under a done parent be created (no document forbids it)', async () => {
+    // TEMPORARY default, awaiting the lead: a finished parent gets no new subtasks.
+    it.each(['Done', 'Cancelled'])(
+      'refuses a subtask under a %s parent with 409 parent_closed, and writes nothing',
+      async (status) => {
+        const parentId = await createTask();
+        await prisma.task.update({
+          where: { id: parentId },
+          data: { statusId: statusId[status] },
+        });
+
+        const res = await addSubtask(users.member, parentId, { title: 'Late' }).expect(
+          409,
+        );
+
+        expect(res.body.error).toBe('parent_closed');
+        expect(await childrenOf(parentId)).toHaveLength(0);
+        expect((await eventsOf(parentId)).map((e) => e.eventType)).toEqual([
+          'task.created',
+        ]);
+      },
+    );
+
+    it.each(['Not Started', 'In Progress', 'In Review', 'Awaiting Approval'])(
+      'allows a subtask under a parent that is %s',
+      async (status) => {
+        const parentId = await createTask();
+        await prisma.task.update({
+          where: { id: parentId },
+          data: { statusId: statusId[status] },
+        });
+        await addSubtask(users.member, parentId, { title: 'Fine' }).expect(201);
+      },
+    );
+
+    it('allows a subtask again once the parent is reopened', async () => {
       const parentId = await createTask();
       await prisma.task.update({
         where: { id: parentId },
         data: { statusId: statusId['Done'] },
       });
-      await addSubtask(users.member, parentId, { title: 'Late' }).expect(201);
+      await addSubtask(users.member, parentId, { title: 'Late' }).expect(409);
+      await prisma.task.update({
+        where: { id: parentId },
+        data: { statusId: statusId['In Progress'] },
+      });
+      await addSubtask(users.member, parentId, { title: 'Back' }).expect(201);
     });
 
     describe('permissions (task.subtask.create)', () => {

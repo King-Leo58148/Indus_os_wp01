@@ -104,7 +104,7 @@ export class TasksController {
   @ApiOperation({
     summary: 'Create a subtask (task.subtask.create)',
     description:
-      'The subtask is in the parent’s project and list, and has the parent’s task type unless one is given. One level only: a subtask cannot have subtasks (422). Giving an assignee also needs task.assign.',
+      'The subtask is in the parent’s project and list, and has the parent’s task type unless one is given. One level only: a subtask cannot have subtasks (422). A done or cancelled parent gets none (409 parent_closed, a temporary default). Giving an assignee also needs task.assign.',
   })
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -116,7 +116,10 @@ export class TasksController {
   @ApiBadRequestResponse({ description: 'Invalid input' })
   @ApiForbiddenResponse({ description: 'Not allowed in the parent’s project' })
   @ApiNotFoundResponse({ description: 'No such task' })
-  @ApiConflictResponse({ description: 'Key already used with different details' })
+  @ApiConflictResponse({
+    description:
+      'Key already used with different details, or parent_closed (the parent is done or cancelled)',
+  })
   @ApiUnprocessableEntityResponse({
     description: 'The parent is itself a subtask, or the reviewer is the assignee',
   })

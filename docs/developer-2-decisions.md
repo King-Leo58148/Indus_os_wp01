@@ -546,6 +546,7 @@ Built after Developer 1's #59 made the notice text show the task title, the due 
 - Depth: ONE LEVEL (422 when the parent is itself a subtask). This is the plan's recorded N11 default; the lead has not answered it. Easy to relax later (remove the two checks).
 - Race with DELETE (2.3): the create locks the parent row (`SELECT ... FOR UPDATE`) inside the transaction and re-checks that it is not deleted and not itself a subtask. DELETE takes the same row lock before it counts open subtasks, so a subtask cannot slip in under a parent being deleted.
 - The parent's history gets a `task.subtask_created` event (metadata: `subtaskId`, `title`), in the same transaction.
-- A closed (done or cancelled) parent may still get subtasks: no document says otherwise. A new subtask would be open and so would block deleting the parent.
+- **TEMPORARY default, awaiting the lead:** a subtask cannot be created under a Done or Cancelled parent (status category `done` or `closed`). 409 with `error: "parent_closed"`. The parent is read under the same row lock as the other checks, so a move to Done cannot slip past. Reopening the parent allows subtasks again. (Replaces my first build, which allowed it; no document settles this.)
+- Permission seeding: `task.subtask.create` already exists in `src/projects/project-permissions.ts` (since the Phase 1 permissions PR, 13 Dec 2026) and is granted by `prisma/seed-access.ts`. This PR adds no permission, so nothing new has to be seeded.
 - No schema change (`tasks.parent_task_id` exists).
 
