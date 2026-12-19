@@ -3,6 +3,7 @@
 One NestJS modular monolith (TypeScript, Prisma 5, PostgreSQL, Jest). It holds:
 - **WP-01 (Developer 1):** platform foundation, identity/auth, sessions, RBAC/scope guards, notifications, documents, audit, webhooks, reporting counts, search, communication.
 - **Indus PM tasks module (Developer 2):** Indus PM is the internal project and workflow platform for Indus Dynamics (PRD, document 01). The tasks module (`src/tasks/`, with project access and the minimum project endpoints in `src/projects/`) covers tasks, status transitions, cancel and reopen, assignments with history, reviews, approvals, gate rules and gate skips. See §8 to §12.
+- **Product portfolio core (Developer 3):** scoped product create/read/update APIs and persistence. Product modules, roadmaps, engineering integration, QA, releases and reports remain follow-on work.
 
 This README covers everything needed to get the service running locally and to test it through Postman. **Keep this file up to date — whenever a new endpoint or Postman request is added, update the relevant section below.**
 
@@ -70,6 +71,40 @@ All routes are prefixed `/api/v1`.
 | POST | `/users/invitations` | Requires `users:invite` permission — `{ email, fullName, roleName?, scopeDivision?, employeeId? }` |
 | PATCH | `/users/:id/status` | Requires `users:manage` — activate/suspend/archive |
 | DELETE | `/users/:id/sessions/:sessionId` | Revoke a session (self, or `users:manage`) |
+| GET | `/products` | Requires `product.read` — cursor-paginated, filtered to the caller's division scope |
+| POST | `/products` | Requires `product.create` — creates a product with reference, owner, division, status, stage and version; supports `Idempotency-Key` |
+| GET | `/products/:id` | Requires `product.read` — returns only products visible in the caller's division scope |
+| PATCH | `/products/:id` | Requires `product.update` — updates product metadata; cannot move a product outside the caller's scope |
+| GET | `/products/:id/modules` | Requires `product.read` — lists active modules in position order |
+| POST | `/products/:id/modules` | Requires `product.update` — creates a module; module keys are unique per product |
+| GET | `/products/:id/features` | Requires `product.read` — lists features and their same-product dependencies |
+| POST | `/products/:id/features` | Requires `product.update` — creates a feature with an optional module and dependencies |
+| GET | `/products/:id/roadmap` | Requires `product.read` — lists roadmap entries ordered by planned end, release and milestone |
+| POST | `/products/:id/roadmap` | Requires `product.update` — schedules one active feature for a release/milestone and planned date range |
+| GET | `/engineering/specifications?productId=:id` | Requires `product.read` — lists specification versions for one product |
+| POST | `/engineering/specifications` | Requires `product.update` — creates specification version 1; supports `Idempotency-Key` |
+| POST | `/engineering/specifications/:id/versions` | Requires `product.update` — creates a new append-only version from a prior specification; supports `Idempotency-Key` |
+| GET | `/engineering/repositories?productId=:id` | Requires `product.read` — lists registered repository references |
+| POST | `/engineering/repositories` | Requires `product.update` — registers a public GitHub repository reference; credentials are not accepted; supports `Idempotency-Key` |
+| GET | `/qa/test-plans?productId=:id` | Requires `product.read` — lists QA plans for one product |
+| POST | `/qa/test-plans` | Requires `product.update` — creates a plan linked to a canonical project; supports `Idempotency-Key` |
+| GET | `/qa/test-cases?planId=:id` | Requires `product.read` — lists cases for a plan |
+| POST | `/qa/test-cases` | Requires `product.update` — creates a case with ordered steps; supports `Idempotency-Key` |
+| GET | `/qa/test-runs?planId=:id` | Requires `product.read` — lists runs for a plan |
+| POST | `/qa/test-runs` | Requires `product.update` — creates a run linked to a canonical task/project; supports `Idempotency-Key` |
+| POST | `/qa/test-runs/:id/results` | Requires `product.update` — records a pass/fail/blocked result and evidence metadata; publishes `qa.completed` to Dev 2; supports `Idempotency-Key` |
+| POST | `/qa/defects` | Requires `product.update` — creates a defect linked to canonical product/project/task/test-result records; supports `Idempotency-Key` |
+| POST | `/qa/defects/:id/retest` | Requires `product.update` — records a retest and updates defect status; supports `Idempotency-Key` |
+| POST | `/qa/quality-approvals` | Requires `product.update` — records a QA recommendation/decision and publishes `qa.completed`; supports `Idempotency-Key` |
+| GET | `/releases?productId=:id` | Requires `product.read` — lists releases for one product |
+| POST | `/releases` | Requires `product.update` — creates a draft release; supports `Idempotency-Key` |
+| POST | `/releases/:id/tasks` | Requires `product.update` — adds a canonical task to a release; supports `Idempotency-Key` |
+| POST | `/releases/:id/defects` | Requires `product.update` — adds a product defect to a release; supports `Idempotency-Key` |
+| POST | `/releases/:id/evidence` | Requires `product.update` — adds passing QA evidence attached to an included task; supports `Idempotency-Key` |
+| POST | `/releases/:id/approvals` | Requires `product.update` — adds an approved QA approval for an included task; supports `Idempotency-Key` |
+| POST | `/releases/:id/ready` | Requires `product.update` — checks included-task approval and passing evidence before marking the release ready; supports `Idempotency-Key` |
+| POST | `/releases/:id/deployments` | Requires `product.update` — records a deployment for a ready release; supports `Idempotency-Key` |
+| POST | `/releases/deployments/:id/rollback` | Requires `product.update` — records rollback evidence and moves the deployment/release to rolled-back status; supports `Idempotency-Key` |
 | GET | `/notifications` | Requires auth — `?page&pageSize&unreadOnly` (max `pageSize` 100), scoped to the caller |
 | PATCH | `/notifications/:id/read` | Requires auth — marks the caller's own notification read (404 if it doesn't exist or belongs to someone else) |
 | PATCH | `/notifications/preferences` | Requires auth — `{ mutedCategories: NotificationCategory[], emailOptOutCategories?: NotificationCategory[] }`, muting a category suppresses it entirely; `emailOptOutCategories` keeps it in-app but skips the email send for that category |
@@ -97,10 +132,17 @@ All routes are prefixed `/api/v1`.
 | PATCH | `/webhooks/:id` | Requires `webhook.update` — `{ url?, events?, active? }` |
 | DELETE | `/webhooks/:id` | Requires `webhook.delete` — soft delete + deactivate, 204 |
 | GET | `/webhooks/:id/deliveries` | Requires `webhook.delivery.read` — up to 50 rows, newest first, including failed/retried/dead-lettered attempts |
-| POST | `/webhooks/github` | **Public** (no bearer token — GitHub can't supply one) — verifies `X-Hub-Signature-256` against `GITHUB_WEBHOOK_SECRET`; 401 on a bad/missing signature, 503 if that env var isn't set. On success, upserts the `github` row in `integration_connections` (`status: CONNECTED`, `lastSyncedAt`) |
+| POST | `/webhooks/github` | **Public** (no bearer token — GitHub can't supply one) — verifies `X-Hub-Signature-256` against `GITHUB_WEBHOOK_SECRET`; 401 on a bad/missing signature, 503 if not configured. Deduplicates `X-GitHub-Delivery`, persists PR/commit refs for registered repositories, maps explicit `task_id`/`taskId` UUIDs to canonical tasks, and emits `github.pull_request.updated` for mapped PR updates |
+| GET | `/integrations/github/status` | Requires `product.read` — returns GitHub connection status and last sync time, never credentials |
+| GET | `/integrations/github/repositories?productId=:id` | Requires `product.read` — lists repository references for a scoped product |
+| GET | `/integrations/github/pull-requests?productId=:id&repositoryId=:id` | Requires `product.read` — lists synced PR references and canonical task links; `repositoryId` is optional |
+| GET    | `/integrations/github/branches?productId=:id&repositoryId=:id`      | Requires `product.read` — lists synced branch references and canonical task links; `repositoryId` is optional                                                                                                                                                                                                                                                                                     |
 | GET | `/reports/workload` | Requires `report.workload.read` — raw task counts per assignee by status category (`notStarted/active/done/closed/total`). Operational counts only, not a scoring formula; see note below |
 | GET | `/reports/project-health` | Requires `report.project_health.read` — raw per-project counts (`totalTasks/activeTasks/doneTasks/overdueTasks`). Same scope note applies |
 | GET | `/reports/approval-bottlenecks` | Requires `report.approval_bottlenecks.read` — raw per-project approval counts by outcome (`pendingApprovals/overduePendingApprovals/approvedCount/rejectedCount/changesRequestedCount/cancelledCount/totalApprovals`). Same scope note applies; `qa-pass-rate` stays unbuilt (no QA/defect table exists yet) |
+| POST | `/reports/exports` | Requires `report.export` and global scope — creates a CSV/PDF export; supports `Idempotency-Key` |
+| GET | `/reports/exports/:id` | Requires `report.export` — returns only the caller's export metadata/status |
+| POST | `/reports/exports/:id/retry` | Requires `report.export` and global scope — retries a failed export |
 | GET | `/search` | Requires auth only — `?q&page&pageSize`; internally filters out the `documents` source unless the caller has `documents:view` (never leaks restricted records); also queries the `ISearchableSourcePort` stub (Dev 2/3 entities), which returns no results until Phase 4 swaps in the real provider |
 | POST | `/communication/announcements` | Requires `announcements:create` — `{ title, body, targetDivision? }` |
 | GET | `/communication/announcements` | Requires auth only — `?page&pageSize` |
@@ -115,6 +157,8 @@ All routes are prefixed `/api/v1`.
 | POST | `/communication/meetings/:id/action-items` | Requires `meetings:create` — `{ description, assigneeUserId?, dueDate?, linkedTaskId? }`; a `linkedTaskId` is checked against the `ITaskLinkPort` stub (always "exists" today — real validation arrives with Dev 2's task service at Phase 4) |
 | PATCH | `/communication/meetings/action-items/:actionItemId` | Requires `meetings:create` — `{ status?, linkedTaskId? }` |
 
+> **Product, engineering, QA, release and reporting contract (initial slice):** `division` is a scope key checked against existing `user_roles.scope_division`; product status/stage and feature priority/status values remain strings pending an approved catalog. Specification review state is also free-text and has no approval transition yet. Repository registration stores only public GitHub metadata; OAuth, webhook processing and secret handling remain separate Dev 1/Dev 3 integration work. QA plans reference canonical Dev 2 projects/tasks; QA result and quality approval events are published to Dev 2, but Dev 3 never mutates task state. Evidence is stored as Dev 1 storage metadata references, not uploaded by this module. Release readiness requires approved QA approval and passing evidence for every included task; deployment and rollback records are operational metadata, not actual infrastructure execution. Report exports are synchronous, persisted jobs for global-scope users, with CSV/PDF generation and retryable failure state. Product-to-project/task links are intentionally deferred until their canonical cross-module contract is agreed. Roadmap actual start/end fields are retained for reporting but are not writable through this initial API. Replace these temporary choices with the approved organization and linking models before considering Developer 3 scope complete.
+>
 > **Note:** Errors are RFC 7807 `problem+json` (`Content-Type: application/problem+json`), per the Indus PM REST specification — `{ type: "about:blank", title, status, detail, instance }`. `type` is always `"about:blank"` (no per-error documentation page exists), so `title` carries the generic HTTP status phrase (e.g. `"Conflict"`, `"Not Found"`). Two extension members are kept for existing callers: `error` (the machine-readable business code a service throws, e.g. `task_closed`, `version_conflict` — absent only for exceptions that never set one) and `message` (mirrors `detail`). This replaced a bespoke `{success, statusCode, error, message, path, timestamp}` envelope that had been running since early in the build despite the spec requiring problem+json from the start.
 >
 > **Note:** `task_comments` (FR-3.5) is threaded one level via `parentId` and soft-deleted via `deletedAt` (filtered out of `GET /tasks/:id/comments`, never hard-deleted). There is no `task.comment.edit.any` permission in the matrix, so editing is author-only regardless of role — not even `SUPER_ADMIN` can edit someone else's comment, only delete it (`task.comment.delete.any`). No notification or webhook fires on comment create — FR-10's trigger list doesn't include one.
@@ -125,7 +169,7 @@ All routes are prefixed `/api/v1`.
 >
 > **Note:** `EVENT_NOTIFICATION_MAP`'s mapping functions can set `recipientUserId` to route a notification to someone other than `event.actorId` — necessary because `actorId` is "who performed the action," which is wrong for events about someone *else* (an assignment's assignee, an approval's approver/requester). Before this, every mapped event notified the actor regardless — e.g. `document.approved` told the approver they'd approved it, and cancelling someone's task told the canceller. Current routing: `task.assigned` → `payload.assigneeId`; `approval.requested` → `payload.approverId`; `approval.decided` → `payload.requestedBy` (category `APPROVAL_DECIDED`, migration `20261218180000_add_approval_decided_category`); `document.approved` → `payload.ownerUserId`; `task.cancelled`/`task.reopened` → the first of `payload.assigneeId`, `payload.createdBy` who isn't the actor (so a lead cancelling notifies the assignee, an assignee cancelling their own task notifies its creator), falling back to the actor only if they're both. Everything else still notifies the actor. When a named recipient *is* the actor (self-assign, cancelling a task you both created and own, approving your own document), no notice is sent at all. The approval notices use `payload.taskTitle`, `payload.dueAt` and `payload.decision` for their text ("Rejected: \"Fix login\""), and link to the approval (`referenceEntity: "approval"`, `referenceId: payload.approvalId`) instead of the event's record. Dev 2 hasn't started emitting `task.assigned` or the approval pair yet.
 
-> **Note:** Inbound webhook ingestion (previously "no owner, no spec") is now scoped to exactly this: verify the signature, prove the GitHub integration is alive (`integration_connections`), acknowledge. It deliberately does **not** emit `github.pull_request.updated` on the event bus — that event name already exists (`DomainEventName`, the notifications subscriber, `WEBHOOK_EVENT_NAMES`) but `publishFromEvent` notifies `event.actorId` unless the map entry names another recipient, and a GitHub webhook has no Indus OS user to be that recipient, nor any PR\<-\>task link to resolve one from. Building that out is a separate, bigger piece (a PR\<-\>task association) than closing the ingestion gap was.
+> **Note:** Inbound GitHub webhook ingestion verifies the signature, deduplicates `X-GitHub-Delivery`, persists PR/commit references for registered repositories, and maps explicit `task_id`/`taskId` UUID references to canonical tasks. A mapped pull request update emits `github.pull_request.updated` without changing task state. GitHub actor IDs are carried as `github:<login>` and the event is not a task transition.
 
 > **Note:** `/reports/*` are raw operational counts owned by Dev 1 (no
 > scoring, no QA data) — distinct from "reporting aggregation" (cross-module
@@ -135,8 +179,8 @@ All routes are prefixed `/api/v1`.
 > built (`pendingApprovals`/`overduePendingApprovals`/`approvedCount`/
 > `rejectedCount`/`changesRequestedCount`/`cancelledCount`/`totalApprovals`
 > per project) now that Dev 2's `TaskApprovalRequest` table exists in
-> `main` — raw counts only, same no-scoring rule. `qa-pass-rate` stays
-> unbuilt: no QA/defect table exists anywhere in the schema yet (Dev 3).
+> `main` — raw counts only, same no-scoring rule. `qa-pass-rate` is now
+> available from Dev 3's QA tables via `/reports/qa`.
 
 > **Note:** `department.*` permission codes are defined in the Permissions
 > Matrix but intentionally not seeded or enforced by any Dev 1 endpoint. The

@@ -81,11 +81,39 @@ model User {
   updatedAt                DateTime   @updatedAt @map("updated_at")
   deletedAt                DateTime?  @map("deleted_at")
 
-  sessions      Session[]
-  userRoles     UserRole[]
-  mfaMethods    MfaMethod[]
-  notifications Notification[]
-  documents     Document[]
+  sessions                     Session[]
+  userRoles                    UserRole[]
+  mfaMethods                   MfaMethod[]
+  notifications                Notification[]
+  documents                    Document[]
+  productsOwned                Product[]              @relation("ProductOwner")
+  productsCreated              Product[]              @relation("ProductCreator")
+  productModulesCreated        ProductModule[]        @relation("ProductModuleCreator")
+  productFeaturesCreated       ProductFeature[]       @relation("ProductFeatureCreator")
+  productRoadmapsCreated       ProductRoadmap[]       @relation("ProductRoadmapCreator")
+  specificationsCreated        ProductSpecification[] @relation("ProductSpecificationCreator")
+  repositoriesCreated          ProductRepository[]    @relation("ProductRepositoryCreator")
+  qaPlansCreated               QaTestPlan[]           @relation("QaTestPlanCreator")
+  qaCasesCreated               QaTestCase[]           @relation("QaTestCaseCreator")
+  qaRunsCreated                QaTestRun[]            @relation("QaTestRunCreator")
+  qaResultsCreated             QaTestResult[]         @relation("QaTestResultCreator")
+  qaResultsTested              QaTestResult[]         @relation("QaTestResultTester")
+  qaEvidenceCreated            QaTestEvidence[]       @relation("QaTestEvidenceCreator")
+  qaDefectsCreated             QaDefect[]             @relation("QaDefectCreator")
+  qaDefectsAssigned            QaDefect[]             @relation("QaDefectAssignee")
+  qaRetestsCreated             QaDefectRetest[]       @relation("QaDefectRetestCreator")
+  qaRetestsPerformed           QaDefectRetest[]       @relation("QaDefectRetestTester")
+  qaApprovalsCreated           QaQualityApproval[]    @relation("QaQualityApprovalCreator")
+  reportExportsRequested       ReportExport[]         @relation("ReportExportRequester")
+  releasesCreated              Release[]              @relation("ReleaseCreator")
+  releaseTasksCreated          ReleaseTask[]          @relation("ReleaseTaskCreator")
+  releaseDefectsCreated        ReleaseDefect[]        @relation("ReleaseDefectCreator")
+  releaseEvidenceCreated       ReleaseEvidence[]      @relation("ReleaseEvidenceCreator")
+  releaseApprovalsCreated      ReleaseApproval[]      @relation("ReleaseApprovalCreator")
+  deploymentsCreated           Deployment[]           @relation("DeploymentCreator")
+  deploymentsPerformed         Deployment[]           @relation("DeploymentDeployer")
+  deploymentRollbacksCreated   DeploymentRollback[]   @relation("DeploymentRollbackCreator")
+  deploymentRollbacksPerformed DeploymentRollback[]   @relation("DeploymentRollbackPerformer")
 
   @@index([status])
   @@index([employeeId])
@@ -449,6 +477,7 @@ model Organization {
   tasks       Task[]
   departments Department[]
   webhooks    Webhook[]
+  products    Product[]
 
   @@map("organizations")
 }
@@ -504,6 +533,685 @@ model WebhookDelivery {
   @@map("webhook_deliveries")
 }
 
+model Product {
+  id             String    @id @default(uuid()) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  reference      String
+  name           String
+  description    String?
+  ownerId        String    @map("owner_id") @db.Uuid
+  division       String
+  status         String
+  stage          String
+  currentVersion String    @map("current_version")
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization   Organization           @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  owner          User                   @relation("ProductOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  creator        User                   @relation("ProductCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  modules        ProductModule[]
+  features       ProductFeature[]
+  roadmap        ProductRoadmap[]
+  specifications ProductSpecification[]
+  repositories   ProductRepository[]
+  qaPlans        QaTestPlan[]
+  qaDefects      QaDefect[]
+  qaApprovals    QaQualityApproval[]
+  releases       Release[]
+
+  @@unique([orgId, reference])
+  @@index([orgId, deletedAt, createdAt, id])
+  @@index([orgId, deletedAt, division, createdAt, id])
+  @@map("products")
+}
+
+model ProductModule {
+  id          String    @id @default(uuid()) @db.Uuid
+  productId   String    @map("product_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  position    Int       @default(0)
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product  Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator  User             @relation("ProductModuleCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  features ProductFeature[]
+
+  @@unique([productId, key])
+  @@unique([productId, id])
+  @@index([productId, deletedAt, position, id])
+  @@map("product_modules")
+}
+
+model ProductFeature {
+  id          String    @id @default(uuid()) @db.Uuid
+  productId   String    @map("product_id") @db.Uuid
+  moduleId    String?   @map("module_id") @db.Uuid
+  reference   String
+  title       String
+  description String?
+  priority    String
+  status      String
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product      Product                    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  module       ProductModule?             @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  creator      User                       @relation("ProductFeatureCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  dependencies ProductFeatureDependency[] @relation("FeatureDependencies")
+  dependents   ProductFeatureDependency[] @relation("FeatureDependents")
+  roadmapItems ProductRoadmap[]
+
+  @@unique([productId, reference])
+  @@unique([productId, id])
+  @@index([productId, deletedAt, createdAt, id])
+  @@index([productId, moduleId, deletedAt])
+  @@map("product_features")
+}
+
+model ProductFeatureDependency {
+  productId          String @map("product_id") @db.Uuid
+  featureId          String @map("feature_id") @db.Uuid
+  dependsOnFeatureId String @map("depends_on_feature_id") @db.Uuid
+
+  feature   ProductFeature @relation("FeatureDependencies", fields: [productId, featureId], references: [productId, id], onDelete: Restrict)
+  dependsOn ProductFeature @relation("FeatureDependents", fields: [productId, dependsOnFeatureId], references: [productId, id], onDelete: Restrict)
+
+  @@id([productId, featureId, dependsOnFeatureId])
+  @@index([productId, dependsOnFeatureId])
+  @@map("product_feature_dependencies")
+}
+
+model ProductRoadmap {
+  id             String    @id @default(uuid()) @db.Uuid
+  productId      String    @map("product_id") @db.Uuid
+  featureId      String    @map("feature_id") @db.Uuid
+  targetRelease  String    @map("target_release")
+  milestone      String
+  plannedStartAt DateTime? @map("planned_start_at") @db.Timestamptz(6)
+  plannedEndAt   DateTime? @map("planned_end_at") @db.Timestamptz(6)
+  actualStartAt  DateTime? @map("actual_start_at") @db.Timestamptz(6)
+  actualEndAt    DateTime? @map("actual_end_at") @db.Timestamptz(6)
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  feature ProductFeature @relation(fields: [productId, featureId], references: [productId, id], onDelete: Restrict)
+  creator User           @relation("ProductRoadmapCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([productId, featureId])
+  @@index([productId, deletedAt, plannedEndAt, id])
+  @@index([productId, targetRelease, milestone])
+  @@map("product_roadmaps")
+}
+
+model ProductSpecification {
+  id                        String    @id @default(uuid()) @db.Uuid
+  productId                 String    @map("product_id") @db.Uuid
+  reference                 String
+  title                     String
+  objective                 String
+  functionalRequirements    String[]  @map("functional_requirements")
+  nonFunctionalRequirements String[]  @map("non_functional_requirements")
+  architectureNotes         String?   @map("architecture_notes")
+  apiRequirements           String[]  @map("api_requirements")
+  dataRequirements          String[]  @map("data_requirements")
+  securityRequirements      String[]  @map("security_requirements")
+  acceptanceCriteria        String[]  @map("acceptance_criteria")
+  version                   Int       @default(1)
+  previousVersionId         String?   @map("previous_version_id") @db.Uuid
+  reviewState               String    @default("DRAFT") @map("review_state")
+  createdBy                 String    @map("created_by") @db.Uuid
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                 DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product         Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator         User                   @relation("ProductSpecificationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  previousVersion ProductSpecification?  @relation("SpecificationVersions", fields: [previousVersionId], references: [id], onDelete: Restrict)
+  nextVersions    ProductSpecification[] @relation("SpecificationVersions")
+
+  @@unique([productId, reference, version])
+  @@index([productId, reference, version(sort: Desc)])
+  @@index([productId, deletedAt, createdAt])
+  @@map("product_specifications")
+}
+
+model ProductRepository {
+  id                String    @id @default(uuid()) @db.Uuid
+  productId         String    @map("product_id") @db.Uuid
+  repositoryUrl     String    @map("repository_url")
+  repositoryOwner   String    @map("repository_owner")
+  repositoryName    String    @map("repository_name")
+  defaultBranch     String    @map("default_branch")
+  integrationStatus String    @default("REGISTERED") @map("integration_status")
+  lastSyncedAt      DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product      Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator      User                @relation("ProductRepositoryCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  pullRequests GithubPullRequest[]
+  commits      GithubCommit[]
+  branches     GithubBranch[]
+
+  @@unique([productId, repositoryUrl])
+  @@index([productId, deletedAt, createdAt])
+  @@map("product_repositories")
+}
+
+model GithubWebhookDelivery {
+  id              String   @id @default(uuid()) @db.Uuid
+  deliveryId      String   @unique @map("delivery_id")
+  eventType       String   @map("event_type")
+  repositoryOwner String   @map("repository_owner")
+  repositoryName  String   @map("repository_name")
+  payload         Json
+  processedAt     DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@index([repositoryOwner, repositoryName, processedAt], map: "github_webhook_deliveries_repository_owner_repository_name__idx")
+  @@map("github_webhook_deliveries")
+}
+
+model GithubPullRequest {
+  id           String   @id @default(uuid()) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  externalId   String   @map("external_id")
+  number       Int
+  title        String
+  state        String
+  headSha      String   @map("head_sha")
+  baseBranch   String   @map("base_branch")
+  taskId       String?  @map("task_id") @db.Uuid
+  payload      Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository ProductRepository @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
+  task       Task?             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, externalId])
+  @@index([repositoryId, number])
+  @@index([taskId, updatedAt])
+  @@map("github_pull_requests")
+}
+
+model GithubCommit {
+  id           String   @id @default(uuid()) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  sha          String
+  message      String
+  taskId       String?  @map("task_id") @db.Uuid
+  payload      Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repository ProductRepository @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
+  task       Task?             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, sha])
+  @@index([taskId, createdAt])
+  @@map("github_commits")
+}
+
+model GithubBranch {
+  id           String   @id @default(uuid()) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  name         String
+  headSha      String   @map("head_sha")
+  taskId       String?  @map("task_id") @db.Uuid
+  payload      Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository ProductRepository @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
+  task       Task?             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, name])
+  @@index([taskId, updatedAt])
+  @@map("github_branches")
+}
+
+enum QaPlanStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum QaRunStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum QaResultStatus {
+  PASS
+  FAIL
+  BLOCKED
+}
+
+enum QaDefectSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum QaDefectPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum QaDefectStatus {
+  OPEN
+  IN_PROGRESS
+  RETEST
+  RESOLVED
+  CLOSED
+}
+
+enum QaRetestOutcome {
+  PASS
+  FAIL
+  BLOCKED
+}
+
+enum QaRecommendation {
+  PASS
+  FAIL
+  BLOCKED
+}
+
+enum QaApprovalDecision {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+model QaTestPlan {
+  id             String       @id @default(uuid()) @db.Uuid
+  productId      String       @map("product_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  reference      String
+  title          String
+  scope          String
+  objectives     String
+  environment    String
+  entryCriteria  String?      @map("entry_criteria")
+  exitCriteria   String?      @map("exit_criteria")
+  scheduledStart DateTime?    @map("scheduled_start") @db.Timestamptz(6)
+  scheduledEnd   DateTime?    @map("scheduled_end") @db.Timestamptz(6)
+  status         QaPlanStatus @default(DRAFT)
+  createdBy      String       @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  product Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  creator User         @relation("QaTestPlanCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  cases   QaTestCase[]
+  runs    QaTestRun[]
+
+  @@unique([productId, reference])
+  @@index([productId, projectId, deletedAt, createdAt])
+  @@map("qa_test_plans")
+}
+
+model QaTestCase {
+  id             String    @id @default(uuid()) @db.Uuid
+  planId         String    @map("plan_id") @db.Uuid
+  reference      String
+  title          String
+  objective      String
+  preconditions  String?   @map("preconditions")
+  steps          Json      @map("steps")
+  expectedResult String    @map("expected_result")
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  plan    QaTestPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  creator User           @relation("QaTestCaseCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  results QaTestResult[]
+
+  @@unique([planId, reference])
+  @@index([planId, deletedAt, createdAt])
+  @@map("qa_test_cases")
+}
+
+model QaTestRun {
+  id          String      @id @default(uuid()) @db.Uuid
+  planId      String      @map("plan_id") @db.Uuid
+  taskId      String      @map("task_id") @db.Uuid
+  title       String
+  environment String
+  status      QaRunStatus @default(PLANNED)
+  startedAt   DateTime?   @map("started_at") @db.Timestamptz(6)
+  completedAt DateTime?   @map("completed_at") @db.Timestamptz(6)
+  createdBy   String      @map("created_by") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?   @map("deleted_at") @db.Timestamptz(6)
+
+  plan    QaTestPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  task    Task           @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  creator User           @relation("QaTestRunCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  results QaTestResult[]
+
+  @@index([planId, deletedAt, createdAt])
+  @@index([taskId, createdAt])
+  @@map("qa_test_runs")
+}
+
+model QaTestResult {
+  id           String         @id @default(uuid()) @db.Uuid
+  runId        String         @map("run_id") @db.Uuid
+  caseId       String         @map("case_id") @db.Uuid
+  status       QaResultStatus
+  actualResult String         @map("actual_result")
+  testerId     String         @map("tester_id") @db.Uuid
+  completedAt  DateTime       @default(now()) @map("completed_at") @db.Timestamptz(6)
+  createdBy    String         @map("created_by") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(6)
+
+  run             QaTestRun         @relation(fields: [runId], references: [id], onDelete: Restrict)
+  case            QaTestCase        @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  creator         User              @relation("QaTestResultCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  tester          User              @relation("QaTestResultTester", fields: [testerId], references: [id], onDelete: Restrict)
+  evidence        QaTestEvidence[]
+  defects         QaDefect[]
+  retests         QaDefectRetest[]
+  releaseEvidence ReleaseEvidence[]
+
+  @@unique([runId, caseId])
+  @@index([runId, completedAt])
+  @@map("qa_test_results")
+}
+
+model QaTestEvidence {
+  id           String    @id @default(uuid()) @db.Uuid
+  resultId     String    @map("result_id") @db.Uuid
+  storageKey   String    @map("storage_key")
+  originalName String    @map("original_name")
+  mimeType     String    @map("mime_type")
+  sizeBytes    Int       @map("size_bytes")
+  createdBy    String    @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  result  QaTestResult @relation(fields: [resultId], references: [id], onDelete: Restrict)
+  creator User         @relation("QaTestEvidenceCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([resultId, deletedAt, createdAt])
+  @@map("qa_test_evidence")
+}
+
+model QaDefect {
+  id             String           @id @default(uuid()) @db.Uuid
+  productId      String           @map("product_id") @db.Uuid
+  projectId      String           @map("project_id") @db.Uuid
+  taskId         String?          @map("task_id") @db.Uuid
+  testResultId   String?          @map("test_result_id") @db.Uuid
+  reference      String
+  title          String
+  description    String
+  reproduction   String?
+  expectedActual String?          @map("expected_actual")
+  severity       QaDefectSeverity
+  priority       QaDefectPriority
+  status         QaDefectStatus   @default(OPEN)
+  assigneeId     String?          @map("assignee_id") @db.Uuid
+  fixVersion     String?          @map("fix_version")
+  createdBy      String           @map("created_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(6)
+
+  product        Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  task           Task?            @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  testResult     QaTestResult?    @relation(fields: [testResultId], references: [id], onDelete: Restrict)
+  creator        User             @relation("QaDefectCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  assignee       User?            @relation("QaDefectAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  retests        QaDefectRetest[]
+  releaseDefects ReleaseDefect[]
+
+  @@unique([productId, reference])
+  @@index([productId, projectId, status, severity])
+  @@index([assigneeId, status])
+  @@map("qa_defects")
+}
+
+model QaDefectRetest {
+  id           String          @id @default(uuid()) @db.Uuid
+  defectId     String          @map("defect_id") @db.Uuid
+  testResultId String?         @map("test_result_id") @db.Uuid
+  outcome      QaRetestOutcome
+  notes        String?
+  evidenceRefs String[]        @map("evidence_refs")
+  retestedBy   String          @map("retested_by") @db.Uuid
+  retestedAt   DateTime        @default(now()) @map("retested_at") @db.Timestamptz(6)
+  createdBy    String          @map("created_by") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  defect     QaDefect      @relation(fields: [defectId], references: [id], onDelete: Restrict)
+  testResult QaTestResult? @relation(fields: [testResultId], references: [id], onDelete: Restrict)
+  creator    User          @relation("QaDefectRetestCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  tester     User          @relation("QaDefectRetestTester", fields: [retestedBy], references: [id], onDelete: Restrict)
+
+  @@index([defectId, retestedAt])
+  @@map("qa_defect_retests")
+}
+
+model QaQualityApproval {
+  id             String             @id @default(uuid()) @db.Uuid
+  productId      String             @map("product_id") @db.Uuid
+  taskId         String             @map("task_id") @db.Uuid
+  recommendation QaRecommendation
+  decision       QaApprovalDecision
+  evidenceJson   Json               @map("evidence_json")
+  createdBy      String             @map("created_by") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(6)
+
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  task             Task              @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  creator          User              @relation("QaQualityApprovalCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  releaseApprovals ReleaseApproval[]
+
+  @@index([productId, taskId, createdAt])
+  @@map("qa_quality_approvals")
+}
+
+enum ReportExportStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum ReportExportFormat {
+  CSV
+  PDF
+}
+
+enum ReportExportType {
+  PROJECTS
+  EMPLOYEES
+  DIVISIONS
+  QA
+}
+
+model ReportExport {
+  id           String             @id @default(uuid()) @db.Uuid
+  requestedBy  String             @map("requested_by") @db.Uuid
+  reportType   ReportExportType   @map("report_type")
+  format       ReportExportFormat
+  status       ReportExportStatus @default(PENDING)
+  filtersJson  Json               @map("filters_json")
+  storageKey   String?            @map("storage_key")
+  errorMessage String?            @map("error_message")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt  DateTime?          @map("completed_at") @db.Timestamptz(6)
+
+  requester User @relation("ReportExportRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+
+  @@index([requestedBy, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("report_exports")
+}
+
+enum ReleaseStatus {
+  DRAFT
+  READY
+  DEPLOYED
+  ROLLED_BACK
+}
+
+enum DeploymentStatus {
+  PLANNED
+  DEPLOYED
+  FAILED
+  ROLLED_BACK
+}
+
+model Release {
+  id        String        @id @default(uuid()) @db.Uuid
+  productId String        @map("product_id") @db.Uuid
+  version   String
+  notes     String
+  status    ReleaseStatus @default(DRAFT)
+  createdBy String        @map("created_by") @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator     User              @relation("ReleaseCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  tasks       ReleaseTask[]
+  defects     ReleaseDefect[]
+  evidence    ReleaseEvidence[]
+  approvals   ReleaseApproval[]
+  deployments Deployment[]
+
+  @@unique([productId, version])
+  @@index([productId, deletedAt, createdAt])
+  @@map("releases")
+}
+
+model ReleaseTask {
+  releaseId String   @map("release_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  release Release @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  task    Task    @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  creator User    @relation("ReleaseTaskCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@id([releaseId, taskId])
+  @@map("release_tasks")
+}
+
+model ReleaseDefect {
+  releaseId String   @map("release_id") @db.Uuid
+  defectId  String   @map("defect_id") @db.Uuid
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  release Release  @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  defect  QaDefect @relation(fields: [defectId], references: [id], onDelete: Restrict)
+  creator User     @relation("ReleaseDefectCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@id([releaseId, defectId])
+  @@map("release_defects")
+}
+
+model ReleaseEvidence {
+  id           String   @id @default(uuid()) @db.Uuid
+  releaseId    String   @map("release_id") @db.Uuid
+  testResultId String   @map("test_result_id") @db.Uuid
+  evidenceKey  String   @map("evidence_key")
+  createdBy    String   @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  release    Release      @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  testResult QaTestResult @relation(fields: [testResultId], references: [id], onDelete: Restrict)
+  creator    User         @relation("ReleaseEvidenceCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([releaseId, testResultId, evidenceKey])
+  @@index([releaseId, testResultId])
+  @@map("release_evidence")
+}
+
+model ReleaseApproval {
+  releaseId         String   @map("release_id") @db.Uuid
+  qualityApprovalId String   @map("quality_approval_id") @db.Uuid
+  createdBy         String   @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  release         Release           @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  qualityApproval QaQualityApproval @relation(fields: [qualityApprovalId], references: [id], onDelete: Restrict)
+  creator         User              @relation("ReleaseApprovalCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@id([releaseId, qualityApprovalId])
+  @@map("release_approvals")
+}
+
+model Deployment {
+  id          String           @id @default(uuid()) @db.Uuid
+  releaseId   String           @map("release_id") @db.Uuid
+  environment String
+  status      DeploymentStatus @default(PLANNED)
+  deployedAt  DateTime?        @map("deployed_at") @db.Timestamptz(6)
+  deployedBy  String?          @map("deployed_by") @db.Uuid
+  createdBy   String           @map("created_by") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  release  Release             @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  creator  User                @relation("DeploymentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  deployer User?               @relation("DeploymentDeployer", fields: [deployedBy], references: [id], onDelete: Restrict)
+  rollback DeploymentRollback?
+
+  @@index([releaseId, createdAt])
+  @@map("deployments")
+}
+
+model DeploymentRollback {
+  id           String   @id @default(uuid()) @db.Uuid
+  deploymentId String   @map("deployment_id") @db.Uuid
+  reason       String
+  rolledBackAt DateTime @default(now()) @map("rolled_back_at") @db.Timestamptz(6)
+  rolledBackBy String   @map("rolled_back_by") @db.Uuid
+  createdBy    String   @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Restrict)
+  creator    User       @relation("DeploymentRollbackCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  performer  User       @relation("DeploymentRollbackPerformer", fields: [rolledBackBy], references: [id], onDelete: Restrict)
+
+  @@unique([deploymentId])
+  @@map("deployment_rollbacks")
+}
+
 model Project {
   id          String        @id @default(uuid()) @db.Uuid
   orgId       String        @map("org_id") @db.Uuid
@@ -521,6 +1229,8 @@ model Project {
   taskLists    TaskList[]
   tasks        Task[]
   gateRules    GateRule[]
+  qaPlans      QaTestPlan[]
+  qaDefects    QaDefect[]
 
   @@unique([orgId, key])
   @@map("projects")
@@ -639,17 +1349,24 @@ model Task {
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(6)
 
-  organization Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
-  project      Project               @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  list         TaskList              @relation(fields: [listId], references: [id], onDelete: Restrict)
-  taskType     TaskType?             @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
-  status       Status                @relation(fields: [statusId], references: [id], onDelete: Restrict)
-  parent       Task?                 @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
-  subtasks     Task[]                @relation("Subtasks")
-  reviews      Review[]
-  comments     TaskComment[]
-  approvals    TaskApprovalRequest[]
-  assignments  TaskAssignment[]
+  organization       Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  project            Project               @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  list               TaskList              @relation(fields: [listId], references: [id], onDelete: Restrict)
+  taskType           TaskType?             @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  status             Status                @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  parent             Task?                 @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks           Task[]                @relation("Subtasks")
+  reviews            Review[]
+  comments           TaskComment[]
+  approvals          TaskApprovalRequest[]
+  assignments        TaskAssignment[]
+  qaRuns             QaTestRun[]
+  qaDefects          QaDefect[]
+  qaApprovals        QaQualityApproval[]
+  releaseTasks       ReleaseTask[]
+  githubPullRequests GithubPullRequest[]
+  githubCommits      GithubCommit[]
+  githubBranches     GithubBranch[]
 
   @@index([projectId])
   @@index([listId])
