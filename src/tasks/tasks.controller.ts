@@ -34,6 +34,7 @@ import {
   ChangeReviewerDto,
   CreateTaskDto,
   GetTaskQueryDto,
+  CreateSubtaskDto,
   ListTasksQueryDto,
   ReasonDto,
   TaskPageDto,
@@ -41,6 +42,7 @@ import {
   TransitionTaskDto,
   UpdateTaskDto,
 } from './dto/tasks.dto';
+import { ListTaskReviewsQueryDto } from './dto/reviews.dto';
 import { TaskUpdatesService } from './task-updates.service';
 import { TaskReviewerService } from './task-reviewer.service';
 import { TaskTransitionsService } from './task-transitions.service';
@@ -96,6 +98,52 @@ export class TasksController {
     @Query() query: ListTasksQueryDto,
   ) {
     return this.tasksService.list(req.user, query);
+  }
+
+  @Post(':id/subtasks')
+  @ApiOperation({
+    summary: 'Create a subtask (task.subtask.create)',
+    description:
+      'The subtask is in the parent’s project and list, and has the parent’s task type unless one is given. One level only: a subtask cannot have subtasks (422). Giving an assignee also needs task.assign.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Up to 100 characters. Repeating a request with the same key returns the first result.',
+  })
+  @ApiCreatedResponse({ type: TaskResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid input' })
+  @ApiForbiddenResponse({ description: 'Not allowed in the parent’s project' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  @ApiConflictResponse({ description: 'Key already used with different details' })
+  @ApiUnprocessableEntityResponse({
+    description: 'The parent is itself a subtask, or the reviewer is the assignee',
+  })
+  createSubtask(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateSubtaskDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.tasksService.createSubtask(req.user, id, dto, {
+      idempotencyKey,
+      sourceIp: req.ip,
+    });
+  }
+
+  @Get(':id/subtasks')
+  @ApiOperation({ summary: 'List the subtasks of a task, newest first (task.read)' })
+  @ApiOkResponse({ type: TaskPageDto })
+  @ApiBadRequestResponse({ description: 'Invalid limit or cursor' })
+  @ApiForbiddenResponse({ description: 'Not allowed in this project' })
+  @ApiNotFoundResponse({ description: 'No such task' })
+  listSubtasks(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListTaskReviewsQueryDto,
+  ) {
+    return this.tasksService.listSubtasks(req.user, id, query);
   }
 
   @Get(':id')
