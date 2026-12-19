@@ -19,6 +19,13 @@ export class ReportingController {
     return this.reportingService.getWorkload();
   }
 
+  @Get('employees')
+  @RequirePermissions('report.workload.read')
+  @ApiOperation({ summary: 'Employee workload (same raw task counts as /workload)' })
+  getEmployees() {
+    return this.reportingService.getWorkload();
+  }
+
   @Get('project-health')
   @RequirePermissions('report.project_health.read')
   @ApiOperation({
@@ -27,6 +34,27 @@ export class ReportingController {
   })
   getProjectHealth() {
     return this.reportingService.getProjectHealth();
+  }
+
+  @Get('projects')
+  @RequirePermissions('report.project_health.read')
+  @ApiOperation({ summary: 'Project report (same raw health counts as /project-health)' })
+  getProjects() {
+    return this.reportingService.getProjectHealth();
+  }
+
+  @Get('divisions')
+  @RequirePermissions('report.project_health.read')
+  @ApiOperation({ summary: 'Product portfolio counts by division' })
+  getDivisions() {
+    return this.reportingService.getDivisionSummary();
+  }
+
+  @Get('qa')
+  @RequirePermissions('report.qa_pass_rate.read')
+  @ApiOperation({ summary: 'QA pass/fail/block and defect counts' })
+  getQa() {
+    return this.reportingService.getQaSummary();
   }
 
   @Get('approval-bottlenecks')

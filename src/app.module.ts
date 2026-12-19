@@ -7,18 +7,22 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CommunicationModule } from './communication/communication.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { DashboardsModule } from './dashboards/dashboards.module';
 import { DocumentsModule } from './documents/documents.module';
+import { EngineeringModule } from './engineering/engineering.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
+import { QaModule } from './qa/qa.module';
 import { ProductsModule } from './products/products.module';
 import { JwtAuthGuard } from './rbac/guards/jwt-auth.guard';
 import { PermissionsGuard } from './rbac/guards/permissions.guard';
 import { ScopeGuard } from './rbac/guards/scope.guard';
 import { RbacModule } from './rbac/rbac.module';
 import { ReportingModule } from './reporting/reporting.module';
+import { ReleasesModule } from './releases/releases.module';
 import { SearchModule } from './search/search.module';
 import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
@@ -53,6 +57,10 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     CommunicationModule,
     ProjectsModule,
     ProductsModule,
+    EngineeringModule,
+    QaModule,
+    ReleasesModule,
+    DashboardsModule,
     TasksModule,
     WebhooksModule,
     ReportingModule,
