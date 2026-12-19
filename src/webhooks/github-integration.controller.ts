@@ -10,6 +10,8 @@ import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { RequirePermissions } from '../rbac/decorators';
 import {
   GithubIntegrationStatusDto,
+  GithubBranchListDto,
+  GithubBranchQueryDto,
   GithubPullRequestListDto,
   GithubPullRequestQueryDto,
   GithubRepositoryListDto,
@@ -52,5 +54,16 @@ export class GithubIntegrationController {
     @Query() query: GithubPullRequestQueryDto,
   ): Promise<GithubPullRequestListDto> {
     return this.github.pullRequests(req.user, query);
+  }
+
+  @Get('branches')
+  @RequirePermissions('product.read')
+  @ApiOkResponse({ type: GithubBranchListDto })
+  @ApiForbiddenResponse({ description: 'Insufficient permission or scope' })
+  branches(
+    @Req() req: RequestWithUser,
+    @Query() query: GithubBranchQueryDto,
+  ): Promise<GithubBranchListDto> {
+    return this.github.branches(req.user, query);
   }
 }

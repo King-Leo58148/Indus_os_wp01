@@ -144,7 +144,29 @@ export class GithubWebhookService {
           }
         } else if (normalizedEventType === 'push') {
           const commits = this.commitPayloads(payload);
+          const branch = this.branchPayload(payload);
           for (const registered of repositories) {
+            const branchTaskId = await this.resolveTaskId(tx, branch.name);
+            await tx.githubBranch.upsert({
+              where: {
+                repositoryId_name: {
+                  repositoryId: registered.id,
+                  name: branch.name,
+                },
+              },
+              create: {
+                repositoryId: registered.id,
+                name: branch.name,
+                headSha: branch.headSha,
+                taskId: branchTaskId,
+                payload: branch.payload as Prisma.InputJsonObject,
+              },
+              update: {
+                headSha: branch.headSha,
+                taskId: branchTaskId,
+                payload: branch.payload as Prisma.InputJsonObject,
+              },
+            });
             for (const commit of commits) {
               const taskId = await this.resolveTaskId(tx, commit.message);
               await tx.githubCommit.upsert({
@@ -300,6 +322,7 @@ export class GithubWebhookService {
     if (!Array.isArray(commits)) {
       throw new BadRequestException('GitHub push payload commits is required');
     }
+
     return commits.map((commit) => {
       const value = commit as Record<string, unknown>;
       if (typeof value.id !== 'string' || typeof value.message !== 'string') {
@@ -311,6 +334,27 @@ export class GithubWebhookService {
         payload: value,
       };
     });
+  }
+
+  private branchPayload(payload: Record<string, unknown>): {
+    name: string;
+    headSha: string;
+    payload: Record<string, unknown>;
+  } {
+    const ref = payload.ref;
+    const headSha = payload.after;
+    if (
+      typeof ref !== 'string' ||
+      !ref.startsWith('refs/heads/') ||
+      typeof headSha !== 'string'
+    ) {
+      throw new BadRequestException('GitHub push branch payload is incomplete');
+    }
+    return {
+      name: ref.slice('refs/heads/'.length),
+      headSha,
+      payload: { ref, after: headSha },
+    };
   }
 
   private async resolveTaskId(

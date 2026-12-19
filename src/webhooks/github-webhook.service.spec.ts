@@ -48,6 +48,7 @@ function setup() {
     },
     githubPullRequest: { upsert: jest.fn() },
     githubCommit: { upsert: jest.fn() },
+    githubBranch: { upsert: jest.fn() },
     task: {
       findFirst: jest.fn().mockResolvedValue({
         id: '39b48dd1-0911-45b7-8fd1-1f12a95dbe21',
@@ -178,6 +179,8 @@ describe('GithubWebhookService.handleDelivery', () => {
     const pushBody = Buffer.from(
       JSON.stringify({
         repository: { full_name: 'indus-dynamics/indus-chain' },
+        ref: 'refs/heads/main',
+        after: 'abc123',
         commits: [
           {
             id: 'abc123',
@@ -206,6 +209,22 @@ describe('GithubWebhookService.handleDelivery', () => {
       }),
       update: expect.objectContaining({
         taskId: '39b48dd1-0911-45b7-8fd1-1f12a95dbe21',
+      }),
+    });
+    expect(tx.githubBranch.upsert).toHaveBeenCalledWith({
+      where: {
+        repositoryId_name: {
+          repositoryId: 'repo-1',
+          name: 'main',
+        },
+      },
+      create: expect.objectContaining({
+        headSha: 'abc123',
+        taskId: null,
+      }),
+      update: expect.objectContaining({
+        headSha: 'abc123',
+        taskId: null,
       }),
     });
   });

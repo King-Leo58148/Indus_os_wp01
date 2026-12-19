@@ -706,6 +706,7 @@ model ProductRepository {
   creator      User                @relation("ProductRepositoryCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   pullRequests GithubPullRequest[]
   commits      GithubCommit[]
+  branches     GithubBranch[]
 
   @@unique([productId, repositoryUrl])
   @@index([productId, deletedAt, createdAt])
@@ -763,6 +764,24 @@ model GithubCommit {
   @@unique([repositoryId, sha])
   @@index([taskId, createdAt])
   @@map("github_commits")
+}
+
+model GithubBranch {
+  id           String   @id @default(uuid()) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  name         String
+  headSha      String   @map("head_sha")
+  taskId       String?  @map("task_id") @db.Uuid
+  payload      Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository ProductRepository @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
+  task       Task?             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, name])
+  @@index([taskId, updatedAt])
+  @@map("github_branches")
 }
 
 enum QaPlanStatus {
@@ -1347,6 +1366,7 @@ model Task {
   releaseTasks       ReleaseTask[]
   githubPullRequests GithubPullRequest[]
   githubCommits      GithubCommit[]
+  githubBranches     GithubBranch[]
 
   @@index([projectId])
   @@index([listId])

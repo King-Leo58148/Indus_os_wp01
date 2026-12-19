@@ -30,6 +30,14 @@ const pullRequest = {
   taskId: 'task-1',
   updatedAt: now,
 };
+const branch = {
+  id: 'branch-1',
+  repositoryId: repository.id,
+  name: 'main',
+  headSha: 'abc123',
+  taskId: null,
+  updatedAt: now,
+};
 
 function setup() {
   const prisma = {
@@ -47,6 +55,9 @@ function setup() {
     },
     githubPullRequest: {
       findMany: jest.fn().mockResolvedValue([pullRequest]),
+    },
+    githubBranch: {
+      findMany: jest.fn().mockResolvedValue([branch]),
     },
   };
   const products = {
@@ -134,5 +145,31 @@ describe('GithubIntegrationService', () => {
         repositoryId: repository.id,
       }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('lists branch references for a scoped repository', async () => {
+    const { service, prisma } = setup();
+
+    await expect(
+      service.branches(user, {
+        productId: 'product-1',
+        repositoryId: repository.id,
+      }),
+    ).resolves.toEqual({
+      data: [
+        expect.objectContaining({
+          name: 'main',
+          headSha: 'abc123',
+          taskId: null,
+        }),
+      ],
+    });
+    expect(prisma.githubBranch.findMany).toHaveBeenCalledWith({
+      where: {
+        repository: { productId: 'product-1', deletedAt: null },
+        repositoryId: repository.id,
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
   });
 });

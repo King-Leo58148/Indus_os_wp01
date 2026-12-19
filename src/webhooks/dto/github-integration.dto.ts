@@ -22,6 +22,13 @@ export class GithubPullRequestQueryDto extends GithubRepositoryQueryDto {
   repositoryId?: string;
 }
 
+export class GithubBranchQueryDto extends GithubRepositoryQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  repositoryId?: string;
+}
+
 export class GithubRepositoryDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ format: 'uuid' }) productId: string;
@@ -56,4 +63,19 @@ export class GithubPullRequestDto {
 export class GithubPullRequestListDto {
   @ApiProperty({ type: [GithubPullRequestDto] })
   data: GithubPullRequestDto[];
+}
+
+export class GithubBranchDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ format: 'uuid' }) repositoryId: string;
+  @ApiProperty() name: string;
+  @ApiProperty() headSha: string;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  taskId: string | null;
+  @ApiProperty({ format: 'date-time' }) updatedAt: string;
+}
+
+export class GithubBranchListDto {
+  @ApiProperty({ type: [GithubBranchDto] })
+  data: GithubBranchDto[];
 }

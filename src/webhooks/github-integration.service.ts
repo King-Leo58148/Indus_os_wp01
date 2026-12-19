@@ -1,10 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { GithubPullRequest, ProductRepository } from '@prisma/client';
+import { GithubBranch, GithubPullRequest, ProductRepository } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../rbac/auth-user.interface';
 import { ProductsService } from '../products/products.service';
 import {
   GithubIntegrationStatusDto,
+  GithubBranchListDto,
+  GithubBranchQueryDto,
   GithubPullRequestListDto,
   GithubPullRequestQueryDto,
   GithubRepositoryListDto,
@@ -37,6 +39,15 @@ const toPullRequest = (
   baseBranch: pullRequest.baseBranch,
   taskId: pullRequest.taskId,
   updatedAt: pullRequest.updatedAt.toISOString(),
+});
+
+const toBranch = (branch: GithubBranch): GithubBranchListDto['data'][number] => ({
+  id: branch.id,
+  repositoryId: branch.repositoryId,
+  name: branch.name,
+  headSha: branch.headSha,
+  taskId: branch.taskId,
+  updatedAt: branch.updatedAt.toISOString(),
 });
 
 @Injectable()
@@ -113,5 +124,36 @@ export class GithubIntegrationService {
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     });
     return { data: pullRequests.map(toPullRequest) };
+  }
+
+  async branches(
+    user: AuthenticatedUser,
+    query: GithubBranchQueryDto,
+  ): Promise<GithubBranchListDto> {
+    await this.products.requireProductAccess(user, query.productId, 'product.read');
+    const repository = query.repositoryId
+      ? await this.prisma.productRepository.findFirst({
+          where: {
+            id: query.repositoryId,
+            productId: query.productId,
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : null;
+    if (query.repositoryId && !repository) {
+      throw new NotFoundException('GitHub repository not found');
+    }
+    const branches = await this.prisma.githubBranch.findMany({
+      where: {
+        repository: {
+          productId: query.productId,
+          deletedAt: null,
+        },
+        ...(query.repositoryId ? { repositoryId: query.repositoryId } : {}),
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return { data: branches.map(toBranch) };
   }
 }
