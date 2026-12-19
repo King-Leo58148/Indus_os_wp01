@@ -1,0 +1,2 @@
+ALTER INDEX "github_webhook_deliveries_repository_owner_repository_name_proc"
+RENAME TO "github_webhook_deliveries_repository_owner_repository_name__idx";

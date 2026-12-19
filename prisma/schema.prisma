@@ -721,7 +721,7 @@ model GithubWebhookDelivery {
   payload         Json
   processedAt     DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
 
-  @@index([repositoryOwner, repositoryName, processedAt])
+  @@index([repositoryOwner, repositoryName, processedAt], map: "github_webhook_deliveries_repository_owner_repository_name__idx")
   @@map("github_webhook_deliveries")
 }
 
