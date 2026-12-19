@@ -196,3 +196,13 @@ Order: (1) this docs PR; (2) `Idempotency-Key` on review complete, approval deci
 - Branch `chore/untrack-local-docs`: `git rm --cached` on the six files (local copies kept) and added to `.git/info/exclude`. History is not rewritten (no force push), so the files stay readable in `dc8d45f` on `feature/tasks-remaining`. The next snapshot to `main` is a single commit, so `dc8d45f` never enters `main`.
 - From now on: stage by exact path only, and check `git status` including untracked files before every commit.
 
+
+## Run 5 (19 Dec 2026): task history (4.3) and subtasks (4.1)
+- Ownership: Developer 2 owns history (4.3), criteria and change requests (Developer 1 confirmed in writing). Subtasks no longer wait on Developer 1 (#55, #59 are on `main`).
+- PR #64, `feature/tasks-4.3-history`: `GET /tasks/{id}/history` (reads `activity_events`, `entity_type = 'task'`; needs `activity.read.task`; numeric cursor). No migration. 6 unit and 20 e2e tests. Merged into `feature/tasks-remaining` with a merge commit (`528e25a`) after green CI.
+- PR #65, `feature/tasks-4.1-subtasks`: `POST` and `GET /tasks/{id}/subtasks`. No migration. Depth one level (N11 default, unanswered). The create locks the parent row (`FOR UPDATE`) so it cannot race DELETE; checked against a real database (8 rounds of create racing delete, never a live subtask under a deleted parent). 21 unit and 61 e2e tests.
+- Closed parent: a subtask under a Done or Cancelled parent is refused with 409 `parent_closed`. TEMPORARY default awaiting the lead. My first build allowed it and my report said so; it was corrected in this run.
+- `task.subtask.create` needs no new seeding: it has been in `src/projects/project-permissions.ts` and granted by `prisma/seed-access.ts` since 13 Dec 2026 (my files, not shared with Developer 1). A database seeded since then already has it.
+- #65 got `feature/tasks-remaining` merged in (normal merge, no force push) so it holds #64's history e2e file. Its diff against `feature/tasks-remaining` shows only subtask changes.
+- Checks on #65 (throwaway Postgres on port 55432, container removed afterwards): schema diff 0; lint, format check, type check, build clean; unit 700 (59 suites); e2e 817 (19 suites).
+- No snapshot opened. The next snapshot to `main` must again be a single commit on top of `main` (commit `dc8d45f` is still in this branch's history).

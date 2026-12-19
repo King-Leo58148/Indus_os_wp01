@@ -20,6 +20,8 @@ import { TaskUpdatesService } from './task-updates.service';
 import { TasksService } from './tasks.service';
 import { TaskAssignmentsController } from './task-assignments.controller';
 import { TaskAssignmentsService } from './task-assignments.service';
+import { TaskHistoryController } from './task-history.controller';
+import { TaskHistoryService } from './task-history.service';
 
 @Module({
   imports: [ProjectsModule],
@@ -31,6 +33,7 @@ import { TaskAssignmentsService } from './task-assignments.service';
     GateRulesController,
     GateSkipsController,
     TaskAssignmentsController,
+    TaskHistoryController,
   ],
   providers: [
     TasksService,
@@ -46,6 +49,7 @@ import { TaskAssignmentsService } from './task-assignments.service';
     GateRulesService,
     GateSkipsService,
     TaskAssignmentsService,
+    TaskHistoryService,
   ],
 })
 export class TasksModule {}
