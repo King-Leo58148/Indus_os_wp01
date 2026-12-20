@@ -66,13 +66,14 @@ export class NotificationsService implements INotificationPublisher {
       category: NotificationCategory;
       title: string;
       message: string;
-      recipientUserId?: string;
+      recipientUserId?: string | null;
       referenceEntity?: string;
       referenceId?: string;
     },
   ): Promise<void> {
     // A named recipient who is also the actor did this to themselves
     // (self-assign, self-cancel): nothing to tell them.
+    if (mapping.recipientUserId === null) return;
     if (mapping.recipientUserId !== undefined && mapping.recipientUserId === event.actorId) {
       return;
     }

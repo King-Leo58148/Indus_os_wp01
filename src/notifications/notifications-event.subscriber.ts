@@ -11,7 +11,8 @@ type EventNotificationMapping = {
    * who acted) — right for an event about your own action, wrong for one
    * about someone else's (an assignment, an approval). A recipient equal
    * to the actor means "you did this to yourself": no notice is sent. */
-  recipientUserId?: string;
+  /** `null`: nobody to tell, so no notice (e.g. an actor that isn't a user). */
+  recipientUserId?: string | null;
   /** What the notice links to. Omitted means the event's own record. */
   referenceEntity?: string;
   referenceId?: string;
@@ -115,11 +116,22 @@ export const EVENT_NOTIFICATION_MAP: Record<
     message: `Document ${e.recordId} was approved.`,
     recipientUserId: payloadString(e.payload, 'ownerUserId'),
   }),
-  'github.pull_request.updated': (e) => ({
-    category: NotificationCategory.PROJECT_UPDATE,
-    title: 'Pull request updated',
-    message: `Pull request ${e.recordId} was updated.`,
-  }),
+  // The actor is `github:<login>`, not a user, so falling back to it would
+  // fail: tell the linked task's assignee (payload.assigneeId), else nobody.
+  'github.pull_request.updated': (e) => {
+    const repo = payloadString(e.payload, 'repository');
+    const state = payloadString(e.payload, 'state');
+    const taskId = payloadString(e.payload, 'taskId');
+    const title = payloadString(e.payload, 'taskTitle');
+    const task = title ? `"${title}"` : taskId ? `task ${taskId}` : 'a task';
+    return {
+      category: NotificationCategory.PROJECT_UPDATE,
+      title: `Pull request #${e.recordId}${repo ? ` in ${repo}` : ''} updated`,
+      message: `Pull request #${e.recordId}${repo ? ` in ${repo}` : ''}, linked to ${task}, is now ${state ?? 'updated'}.`,
+      recipientUserId: payloadString(e.payload, 'assigneeId') ?? null,
+      ...(taskId ? { referenceEntity: 'tasks', referenceId: taskId } : {}),
+    };
+  },
   // Payload field names (approverId, requestedBy) are what Dev 2 said
   // he'll send; confirm before he emits.
   'approval.requested': (e) => {

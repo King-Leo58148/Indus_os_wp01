@@ -226,4 +226,47 @@ describe('registerNotificationSubscriptions', () => {
       expect(mapping.recipientUserId).toBeUndefined();
     });
   });
+
+  describe('github.pull_request.updated', () => {
+    const event = (payload: Record<string, unknown>): DomainEvent => ({
+      eventName: 'github.pull_request.updated',
+      recordId: '42',
+      actorId: 'github:octocat',
+      timestamp: '2026-12-20T00:00:00.000Z',
+      correlationId: 'delivery-1',
+      idempotencyKey: 'delivery-1',
+      orgId: 'org-1',
+      schemaVersion: '1',
+      payload,
+    });
+
+    it('tells the linked task assignee, links to the task, and names the PR and its state', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['github.pull_request.updated'](
+        event({
+          taskId: 'task-7',
+          taskTitle: 'Fix login',
+          assigneeId: 'user-9',
+          repository: 'acme/api',
+          state: 'closed',
+        }),
+      );
+      expect(mapping).toMatchObject({
+        recipientUserId: 'user-9',
+        referenceEntity: 'tasks',
+        referenceId: 'task-7',
+        title: 'Pull request #42 in acme/api updated',
+        message: 'Pull request #42 in acme/api, linked to "Fix login", is now closed.',
+      });
+    });
+
+    it('tells nobody without an assignee, never the github: actor', () => {
+      const mapping = EVENT_NOTIFICATION_MAP['github.pull_request.updated'](
+        event({ taskId: 'task-7' }),
+      );
+      expect(mapping.recipientUserId).toBeNull();
+      expect(mapping.message).toBe(
+        'Pull request #42, linked to task task-7, is now updated.',
+      );
+    });
+  });
 });

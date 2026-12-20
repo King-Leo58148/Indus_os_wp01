@@ -199,6 +199,19 @@ describe('NotificationsService', () => {
       expect(mockEmailSender.send).not.toHaveBeenCalled();
     });
 
+    it('sends nothing, and looks nobody up, when the recipient is null', async () => {
+      await service.publishFromEvent(sampleEvent({ actorId: 'github:octocat' }), {
+        category: 'PROJECT_UPDATE',
+        title: 't',
+        message: 'm',
+        recipientUserId: null,
+      });
+
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+
     it('links the notice to the mapping reference when given one', async () => {
       mockPrisma.notification.create.mockResolvedValue({});
       mockAuditWriter.write.mockResolvedValue(undefined);
