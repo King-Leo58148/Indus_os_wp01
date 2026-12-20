@@ -59,7 +59,7 @@ const DECISION_TEXT: Record<string, [string, string]> = {
 /** Links the notice to the approval when the payload names one. */
 function approvalLink(event: DomainEvent): Pick<EventNotificationMapping, 'referenceEntity' | 'referenceId'> {
   const approvalId = payloadString(event.payload, 'approvalId');
-  return approvalId ? { referenceEntity: 'approval', referenceId: approvalId } : {};
+  return approvalId ? { referenceEntity: 'approvals', referenceId: approvalId } : {};
 }
 
 export const EVENT_NOTIFICATION_MAP: Record<

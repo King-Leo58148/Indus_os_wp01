@@ -208,12 +208,12 @@ describe('NotificationsService', () => {
         title: 't',
         message: 'm',
         recipientUserId: 'approver-2',
-        referenceEntity: 'approval',
+        referenceEntity: 'approvals',
         referenceId: 'approval-9',
       });
 
       expect(mockPrisma.notification.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ referenceEntity: 'approval', referenceId: 'approval-9' }),
+        data: expect.objectContaining({ referenceEntity: 'approvals', referenceId: 'approval-9' }),
       });
     });
   });
