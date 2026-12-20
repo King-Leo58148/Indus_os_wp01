@@ -629,7 +629,7 @@ describe('Tasks: approval decisions (e2e)', () => {
     // Notices linked to the approval by Developer 1's subscriber.
     const decidedNotices = (approvalId: string) =>
       prisma.notification.findMany({
-        where: { referenceEntity: 'approval', referenceId: approvalId },
+        where: { referenceEntity: 'approvals', referenceId: approvalId },
       });
 
     it.each([

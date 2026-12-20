@@ -1200,10 +1200,10 @@ describe('Tasks: approvals, request, read, cancel and review hand-off (e2e)', ()
 
   describe('approval.requested event: one notice to the approver (PR B)', () => {
     // Notices for an approval request, linked to the approval by Developer 1's
-    // subscriber (referenceEntity 'approval').
+    // subscriber (referenceEntity 'approvals').
     const requestNotices = (approvalId: string) =>
       prisma.notification.findMany({
-        where: { referenceEntity: 'approval', referenceId: approvalId },
+        where: { referenceEntity: 'approvals', referenceId: approvalId },
       });
     // `2026-12-21 09:00 UTC`, as Developer 1's notice writes a deadline.
     const utcMinute = (iso: string) =>
