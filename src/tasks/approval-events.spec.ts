@@ -55,7 +55,7 @@ describe('approval events', () => {
       expect(notice.message).toContain('"Fix login"');
       expect(notice.message).toContain('2026-12-21 09:00 UTC');
       expect(notice).toMatchObject({
-        referenceEntity: 'approval',
+        referenceEntity: 'approvals',
         referenceId: 'approval-1',
       });
     });
@@ -83,7 +83,7 @@ describe('approval events', () => {
         expect(notice.message).toContain('"Fix login"');
         expect(notice.message).toContain(words);
         expect(notice).toMatchObject({
-          referenceEntity: 'approval',
+          referenceEntity: 'approvals',
           referenceId: 'approval-1',
         });
       },
