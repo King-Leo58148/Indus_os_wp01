@@ -179,7 +179,7 @@ describe('registerNotificationSubscriptions', () => {
       expect(mapping.message).toBe(
         '"Fix login" needs your approval by 2026-12-21 09:00 UTC.',
       );
-      expect(mapping.referenceEntity).toBe('approval');
+      expect(mapping.referenceEntity).toBe('approvals');
       expect(mapping.referenceId).toBe('approval-1');
     });
 
