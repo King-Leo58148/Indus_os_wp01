@@ -7,6 +7,7 @@ import {
   MEMBER_ROLE as MEMBER_ROLE_NAME,
   VIEWER_ROLE,
 } from '../src/rbac/identity-permissions';
+import { PRODUCT_PERMISSIONS } from '../src/products/product-permissions';
 
 const prisma = new PrismaClient();
 
@@ -107,6 +108,20 @@ async function main() {
     await prisma.rolePermission.createMany({
       data: grantedTo
         .filter((name) => name !== ADMIN_ROLE_NAME) // SUPER_ADMIN already gets every permission below
+        .map((name) => ({ roleId: identityRoleIds.get(name)!, permissionId: permission.id })),
+      skipDuplicates: true,
+    });
+  }
+
+  for (const [code, action, grantedTo] of PRODUCT_PERMISSIONS) {
+    const permission = await prisma.permission.upsert({
+      where: { code },
+      update: {},
+      create: { code, action, module: 'products' },
+    });
+    await prisma.rolePermission.createMany({
+      data: grantedTo
+        .filter((name) => name !== ADMIN_ROLE_NAME)
         .map((name) => ({ roleId: identityRoleIds.get(name)!, permissionId: permission.id })),
       skipDuplicates: true,
     });

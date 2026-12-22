@@ -4,6 +4,9 @@ describe('ReportingService', () => {
   const mockPrisma = {
     task: { findMany: jest.fn() },
     project: { findMany: jest.fn() },
+    qaTestResult: { groupBy: jest.fn() },
+    qaDefect: { groupBy: jest.fn() },
+    product: { groupBy: jest.fn() },
   };
   let service: ReportingService;
 
@@ -175,6 +178,42 @@ describe('ReportingService', () => {
           cancelledCount: 0,
           totalApprovals: 0,
         },
+      ]);
+    });
+  });
+
+  describe('getQaSummary', () => {
+    it('aggregates QA outcomes and defect severities/statuses', async () => {
+      mockPrisma.qaTestResult.groupBy.mockResolvedValue([
+        { status: 'PASS', _count: { id: 3 } },
+        { status: 'FAIL', _count: { id: 2 } },
+        { status: 'BLOCKED', _count: { id: 1 } },
+      ]);
+      mockPrisma.qaDefect.groupBy.mockResolvedValue([
+        { severity: 'CRITICAL', status: 'OPEN', _count: { id: 2 } },
+        { severity: 'HIGH', status: 'RESOLVED', _count: { id: 1 } },
+      ]);
+
+      await expect(service.getQaSummary()).resolves.toEqual({
+        passed: 3,
+        failed: 2,
+        blocked: 1,
+        defectsBySeverity: { CRITICAL: 2, HIGH: 1 },
+        defectsByStatus: { OPEN: 2, RESOLVED: 1 },
+      });
+    });
+  });
+
+  describe('getDivisionSummary', () => {
+    it('groups product counts by division', async () => {
+      mockPrisma.product.groupBy.mockResolvedValue([
+        { division: 'Engineering', _count: { id: 2 } },
+        { division: 'Operations', _count: { id: 1 } },
+      ]);
+
+      await expect(service.getDivisionSummary()).resolves.toEqual([
+        { division: 'Engineering', products: 2 },
+        { division: 'Operations', products: 1 },
       ]);
     });
   });

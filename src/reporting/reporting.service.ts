@@ -33,6 +33,19 @@ export interface ApprovalBottleneckRow {
   totalApprovals: number;
 }
 
+export interface QaSummary {
+  passed: number;
+  failed: number;
+  blocked: number;
+  defectsBySeverity: Record<string, number>;
+  defectsByStatus: Record<string, number>;
+}
+
+export interface DivisionSummaryRow {
+  division: string;
+  products: number;
+}
+
 /**
  * Raw task/project/approval counts only — not the approved risk-score,
  * capacity or health formulas. Those are an explicit open decision
@@ -44,9 +57,13 @@ export interface ApprovalBottleneckRow {
 export class ReportingService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getWorkload(): Promise<WorkloadRow[]> {
+  async getWorkload(from?: Date, to?: Date): Promise<WorkloadRow[]> {
     const tasks = await this.prisma.task.findMany({
-      where: { deletedAt: null, assigneeId: { not: null } },
+      where: {
+        deletedAt: null,
+        assigneeId: { not: null },
+        ...this.dateRange(from, to),
+      },
       select: { assigneeId: true, status: { select: { category: true } } },
     });
 
@@ -81,9 +98,9 @@ export class ReportingService {
     return [...rows.values()];
   }
 
-  async getProjectHealth(): Promise<ProjectHealthRow[]> {
+  async getProjectHealth(from?: Date, to?: Date): Promise<ProjectHealthRow[]> {
     const projects = await this.prisma.project.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, ...this.dateRange(from, to) },
       select: {
         id: true,
         name: true,
@@ -185,5 +202,76 @@ export class ReportingService {
         totalApprovals,
       };
     });
+  }
+
+  async getQaSummary(from?: Date, to?: Date): Promise<QaSummary> {
+    const [resultCounts, defectCounts] = await Promise.all([
+      this.prisma.qaTestResult.groupBy({
+        by: ['status'],
+        where: {
+          deletedAt: null,
+          completedAt: this.dateRange(from, to).createdAt,
+        },
+        _count: { id: true },
+      }),
+      this.prisma.qaDefect.groupBy({
+        by: ['severity', 'status'],
+        where: {
+          deletedAt: null,
+          createdAt: this.dateRange(from, to).createdAt,
+        },
+        _count: { id: true },
+      }),
+    ]);
+    const summary: QaSummary = {
+      passed: 0,
+      failed: 0,
+      blocked: 0,
+      defectsBySeverity: {},
+      defectsByStatus: {},
+    };
+    for (const row of resultCounts) {
+      if (row.status === 'PASS') summary.passed = row._count.id;
+      if (row.status === 'FAIL') summary.failed = row._count.id;
+      if (row.status === 'BLOCKED') summary.blocked = row._count.id;
+    }
+    for (const row of defectCounts) {
+      summary.defectsBySeverity[row.severity] =
+        (summary.defectsBySeverity[row.severity] ?? 0) + row._count.id;
+      summary.defectsByStatus[row.status] =
+        (summary.defectsByStatus[row.status] ?? 0) + row._count.id;
+    }
+    return summary;
+  }
+
+  async getDivisionSummary(from?: Date, to?: Date): Promise<DivisionSummaryRow[]> {
+    const rows = await this.prisma.product.groupBy({
+      by: ['division'],
+      where: {
+        deletedAt: null,
+        createdAt: this.dateRange(from, to).createdAt,
+      },
+      _count: { id: true },
+      orderBy: { division: 'asc' },
+    });
+    return rows.map((row) => ({
+      division: row.division,
+      products: row._count.id,
+    }));
+  }
+
+  private dateRange(
+    from?: Date,
+    to?: Date,
+  ): {
+    createdAt?: { gte?: Date; lte?: Date };
+  } {
+    if (!from && !to) return {};
+    return {
+      createdAt: {
+        ...(from ? { gte: from } : {}),
+        ...(to ? { lte: to } : {}),
+      },
+    };
   }
 }
